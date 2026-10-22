@@ -71,8 +71,11 @@ revision 1.3.
 
 ESP-IDF 5.2 or newer is needed. I built and tested under 5.5.4 and 6.0.1, on
 one board, and did not test under versions 5.2 to 5.4. The components,
-[dgx](https://github.com/jef-sure/esp32-component-dgx) 0.5.5 or newer included, are
-downloaded by the component manager.
+[dgx](https://github.com/jef-sure/esp32-component-dgx) 0.8.1 or newer included, are
+downloaded by the component manager. The weather icons are made from their font
+during the build by the `font2c` utility of dgx, which is built on the spot:
+the computer needs a C compiler, `pkg-config` and the FreeType development
+files (`libfreetype-dev` on Debian and Ubuntu).
 
     idf.py set-target esp32
     idf.py build
@@ -179,8 +182,8 @@ the script `misc/split_to_template.py` cuts it into pieces at places like
 
   1. The weather symbols are the [Weather Icons](https://github.com/erikflowers/weather-icons)
      font by Erik Flowers, licensed under SIL OFL 1.1. The font itself is in
-     `misc`; `main/fonts` has a part of it turned into code by the `font2c`
-     utility of dgx;
+     `misc`; the symbols of the table of `main/weather.c` are turned into code
+     from it during the build, by the `font2c` utility of dgx;
   2. JSON is parsed by [mjson](https://github.com/cesanta/mjson), Cesanta, MIT,
      as the component [jef-sure/mjson](https://components.espressif.com/components/jef-sure/mjson/);
   3. QR codes are made by the [QR Code generator](https://github.com/nayuki/QR-Code-generator)

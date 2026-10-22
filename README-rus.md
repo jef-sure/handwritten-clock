@@ -64,8 +64,10 @@ JD9165 по MIPI-DSI, WiFi и BLE в ESP32-C6 рядом. Код тот же, в
 
 Нужен ESP-IDF 5.2 или новее. Собирал и проверял я под 5.5.4 и 6.0.1, на одной
 плате, а под версиями от 5.2 до 5.4 не проверял. Компоненты, включая
-[dgx](https://github.com/jef-sure/esp32-component-dgx) 0.5.5 или новее, скачает менеджер
-компонентов.
+[dgx](https://github.com/jef-sure/esp32-component-dgx) 0.8.1 или новее, скачает менеджер
+компонентов. Значки погоды делаются из своего шрифта при сборке утилитой
+`font2c` из dgx, а она собирается на месте: на компьютере нужны компилятор C,
+`pkg-config` и файлы разработки FreeType (`libfreetype-dev` в Debian и Ubuntu).
 
     idf.py set-target esp32
     idf.py build
@@ -165,8 +167,9 @@ QR-кодом:
 # Использованные сторонние ресурсы
 
   1. Значки погоды — шрифт [Weather Icons](https://github.com/erikflowers/weather-icons)
-     Эрика Флауэрса, лицензия SIL OFL 1.1. Сам шрифт лежит в `misc`, в
-     `main/fonts` — его часть, переведённая в код утилитой `font2c` из dgx;
+     Эрика Флауэрса, лицензия SIL OFL 1.1. Сам шрифт лежит в `misc`, а значки из
+     таблицы `main/weather.c` переводятся из него в код при сборке утилитой
+     `font2c` из dgx;
   2. Разбор JSON — [mjson](https://github.com/cesanta/mjson), Cesanta, MIT,
      в виде компонента [jef-sure/mjson](https://components.espressif.com/components/jef-sure/mjson/);
   3. QR-коды — библиотека [QR Code generator](https://github.com/nayuki/QR-Code-generator)

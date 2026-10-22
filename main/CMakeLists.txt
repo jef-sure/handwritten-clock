@@ -1,7 +1,25 @@
 idf_component_register(SRCS "main.c" "display.c" "clock_face.c" "city_face.c" "net.c" "settings.c" "tzones.c"
-                         "weather.c" "weather_face.c" "status_face.c" "fonts/WeatherIconsRegular24.c"
-                         "http_get.c" "location.c" "setup_screen.c" "webserver.c"
+                         "weather.c" "weather_face.c" "status_face.c"
+                         "http_get.c" "location.c" "setup_screen.c" "webserver.c" "touch.c"
                     INCLUDE_DIRS ".")
+
+# the weather icons are made by dgx at build time from the Weather Icons font, 24 pixels high,
+# with the symbols of the table of weather.c and no others
+file(READ weather.c WEATHER_SOURCE)
+string(REGEX MATCHALL "0xf[0-9a-f][0-9a-f][0-9a-f]" WEATHER_SYMBOLS "${WEATHER_SOURCE}")
+list(REMOVE_DUPLICATES WEATHER_SYMBOLS)
+set(WEATHER_FONT "-n weather_icons ${CMAKE_CURRENT_LIST_DIR}/../misc/weathericons-regular-webfont.ttf 24")
+foreach(symbol ${WEATHER_SYMBOLS})
+    string(APPEND WEATHER_FONT " ${symbol} ${symbol}")
+endforeach()
+set(WEATHER_FONT_LIST ${CMAKE_CURRENT_BINARY_DIR}/weather-icons.list)
+file(CONFIGURE OUTPUT ${WEATHER_FONT_LIST} CONTENT "${WEATHER_FONT}\n" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS weather.c)
+dgx_font_list(${WEATHER_FONT_LIST})
+# the time behind the symbol while the forecast is leafed through: the dots of a font of dgx as they are
+if(CONFIG_CLOCK_FORECAST)
+    dgx_font_need(forecast_time DGX CasusDotView LETTERS "0123456789:")
+endif()
 
 # the table of time zones is made from the tz database of the machine that builds,
 # the page of settings is cut into pieces at its %FIELDS%

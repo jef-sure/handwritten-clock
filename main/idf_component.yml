@@ -1,7 +1,7 @@
 dependencies:
   idf:
     version: ">=5.2.0"
-  jef-sure/dgx: ">=0.5.5"
+  jef-sure/dgx: ">=0.8.1"
   jef-sure/mjson: "^0.0.2"
   espressif/network_provisioning: "^1.0.0"
   espressif/mdns: "^1.4.0"
@@ -12,5 +12,14 @@ dependencies:
       - if: "target in [esp32p4]"
   espressif/esp_hosted:
     version: "*"
+    rules:
+      - if: "target in [esp32p4]"
+  # the touch panel of the Guition JC1060P470, a device of jef-sure/dgx-di: the forecast leafed through by swipes
+  jef-sure/dgx-di:
+    version: "^0.1.1"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_lcd_touch_gt911:
+    version: "^1"
     rules:
       - if: "target in [esp32p4]"

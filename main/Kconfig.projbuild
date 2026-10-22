@@ -1,0 +1,14 @@
+menu "Handwritten clock"
+
+config CLOCK_FORECAST
+    bool "The forecast for a day, leafed through by swipes on the weather symbol"
+    default y if IDF_TARGET_ESP32P4
+    help
+        The weather of the next 24 hours in steps of 3 hours, from the
+        forecast of OpenWeatherMap. A swipe to the left on the symbol of the
+        weather shows the next step, to the right the one before; the time
+        the weather is for stands behind the symbol. A double tap there, or
+        a minute without a touch, brings the weather of now back. Needs the
+        touch panel of the board: the GT911 of the Guition JC1060P470.
+
+endmenu

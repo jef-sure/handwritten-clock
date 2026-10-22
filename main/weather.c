@@ -6,9 +6,11 @@
 #include <time.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mjson.h"
+#include "sdkconfig.h"
 
 #include "http_get.h"
 #include "location.h"
@@ -24,6 +26,9 @@ static const char *TAG = "weather";
 #define WEATHER_RETRY_MS  30000
 /* The answer about the weather now is some 600 bytes. */
 #define WEATHER_BODY_SIZE 1024
+/* The forecast changes slower: it is asked for so often, after the weather now. Its answer of 8 moments is some 5 KB. */
+#define FORECAST_PERIOD_US (30 * 60 * 1000000LL)
+#define FORECAST_BODY_SIZE 12288
 /*
  * 1: nothing is asked from the network, every few seconds the next condition
  * of the table is shown with another temperature. To see how a symbol
@@ -230,6 +235,7 @@ static bool weather_get(const settings_t *settings, const location_t *location, 
     now->id = (int)id;
     now->temperature = (int)lround(temp);
     now->symbol = weather_symbol(now->id, daytime);
+    now->at = dt > 0 ? (int64_t)dt : (int64_t)time(NULL);
     /* the name given on the page; without it the name found out, and a place without a name has the one the weather gives it */
     strlcpy(now->city, settings->place_name[0] ? settings->place_name : location->city, sizeof(now->city));
     if (!now->city[0]) mjson_get_string(data, length, "$.name", now->city, sizeof(now->city));
@@ -237,6 +243,44 @@ static bool weather_get(const settings_t *settings, const location_t *location, 
              daytime ? "day" : "night", (unsigned long)now->symbol);
     return true;
 }
+
+#if CONFIG_CLOCK_FORECAST
+/* The forecast of a day: so many moments 3 hours apart, the first of them within the next 3 hours. Returns how many there are. */
+static int forecast_get(const settings_t *settings, const location_t *location, weather_point_t *points)
+{
+    static char data[FORECAST_BODY_SIZE];
+    char        url[256];
+    snprintf(url, sizeof(url), "https://api.openweathermap.org/data/2.5/forecast?units=metric&cnt=%d&lat=%.4f&lon=%.4f&appid=",
+             WEATHER_FORECAST_POINTS, location->lat, location->lon);
+    http_append_encoded(url, sizeof(url), settings->weather_key);
+    int status = http_get(url, data, sizeof(data));
+    if (status != 200) {
+        if (status > 0) ESP_LOGW(TAG, "OpenWeatherMap answers %d to the forecast: %.200s", status, data);
+        return 0;
+    }
+    int length = (int)strlen(data), count = 0;
+    for (int i = 0; i < WEATHER_FORECAST_POINTS; ++i) {
+        char   path[40], pod[4] = "";
+        double dt, id, temp;
+        snprintf(path, sizeof(path), "$.list[%d].dt", i);
+        if (!mjson_get_number(data, length, path, &dt)) break;
+        snprintf(path, sizeof(path), "$.list[%d].weather[0].id", i);
+        if (!mjson_get_number(data, length, path, &id)) break;
+        snprintf(path, sizeof(path), "$.list[%d].main.temp", i);
+        if (!mjson_get_number(data, length, path, &temp)) break;
+        /* the part of the day: "d" or "n" */
+        snprintf(path, sizeof(path), "$.list[%d].sys.pod", i);
+        mjson_get_string(data, length, path, pod, sizeof(pod));
+        points[count].at = (int64_t)dt;
+        points[count].temperature = (int)lround(temp);
+        points[count].symbol = weather_symbol((int)id, pod[0] != 'n');
+        ++count;
+    }
+    if (!count) ESP_LOGW(TAG, "No forecast in the answer: %.200s", data);
+    else ESP_LOGI(TAG, "Forecast: %d moments, %d C to %d C", count, points[0].temperature, points[count - 1].temperature);
+    return count;
+}
+#endif
 
 /* What the weather waits for is told once, not every time it is looked at. */
 static void tell(const char **told, const char *what)
@@ -270,6 +314,21 @@ static void weather_task(void *arg)
         }
         weather_now_t now = {0};
         bool          got = weather_get(&settings, &location, &now);
+#if CONFIG_CLOCK_FORECAST
+        /* the forecast after the weather now, never beside it: one handshake of TLS at a time */
+        static weather_point_t forecast[WEATHER_FORECAST_POINTS];
+        static int             forecast_count;
+        static int64_t         forecast_us;
+        if (got && (!forecast_count || esp_timer_get_time() - forecast_us >= FORECAST_PERIOD_US)) {
+            int count = forecast_get(&settings, &location, forecast);
+            if (count) {
+                forecast_count = count;
+                forecast_us = esp_timer_get_time();
+            }
+        }
+        memcpy(now.forecast, forecast, sizeof(forecast));
+        now.forecast_count = forecast_count;
+#endif
         if (got) listener(&now);
         vTaskDelay(pdMS_TO_TICKS(got ? WEATHER_PERIOD_MS : retry_ms));
         retry_ms = got ? WEATHER_RETRY_MS : retry_ms * 2 < WEATHER_PERIOD_MS ? retry_ms * 2 : WEATHER_PERIOD_MS;

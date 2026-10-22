@@ -24,6 +24,7 @@
 #include "net.h"
 #include "settings.h"
 #include "setup_screen.h"
+#include "touch.h"
 #include "tzones.h"
 #include "weather.h"
 #include "weather_face.h"
@@ -81,7 +82,8 @@ static bool has_weather(void)
 static void on_weather(const weather_now_t *now)
 {
     weather_come = true;
-    weather_face_show(now->symbol, now->temperature);
+    weather_point_t point = {.at = now->at, .temperature = now->temperature, .symbol = now->symbol};
+    weather_face_show(&point, now->forecast, now->forecast_count);
     city_face_show(now->city);
     clock_face_set_sun((time_t)now->sunrise, (time_t)now->sunset);
 }
@@ -247,13 +249,22 @@ void app_main(void)
         /* the name of the place and the weather go into the night with the time */
         .on_night = on_night,
     };
+    /* with the forecast the time it is for stands at the left of the symbol: its place goes to the edge of the screen */
+#if CONFIG_CLOCK_FORECAST
+    int weather_x = 0, symbol_width = across * 110 / 320;
+#else
+    int weather_x = across * 20 / 320, symbol_width = across * 80 / 320;
+#endif
     weather_face_config_t weather_place = {
         .screen = screen,
-        .x = across * 20 / 320,
+        .x = weather_x,
         .y = time_place.height,
-        .width = across - across * 20 / 320,
+        .width = across - weather_x,
         .height = down * 74 / 240,
-        .symbol_width = across * 80 / 320,
+        .symbol_width = symbol_width,
+        /* the time behind the symbol, while the forecast is leafed through, as the clock has it */
+        .time_ink = (uint16_t)DGX_SILVER(dgx_rgb_to_16),
+        .time_ink_night = (uint16_t)DGX_COPPER(dgx_rgb_to_16),
     };
     /* the name kept is written at once, before the network says anything */
     city_face_config_t city_place = {
@@ -282,6 +293,11 @@ void app_main(void)
         .has_weather = settings.weather_key[0] && (settings.location[0] || settings.auto_location) ? has_weather : NULL,
     };
     if (clock_face_top_row(&status_place.x, &status_place.y, &status_place.width, &status_place.height)) status_face_start(&status_place);
-    if (weather_face_start(&weather_place)) weather_start(on_weather);
+    if (weather_face_start(&weather_place)) {
+        weather_start(on_weather);
+#if CONFIG_CLOCK_FORECAST
+        touch_start(screen);
+#endif
+    }
     xTaskCreate(button_task, "button", 2048, NULL, tskIDLE_PRIORITY + 1, NULL);
 }
