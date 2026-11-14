@@ -47,8 +47,7 @@ The weather symbols flowing one into another, close up:
 
 The board is a CYD (ESP32-2432S028), also known as the Cheap Yellow Display:
 an ESP32 and a 2.8" 320x240 screen on the ILI9341 controller. Everything is
-connected on it already. For another board the pins are set in
-`main/display.c`:
+connected on it already:
 
 | Display | Pin |
 |---------|-----|
@@ -62,35 +61,80 @@ connected on it already. For another board the pins are set in
 The button is GPIO 0, the BOOT button of a CYD.
 
 The second board is a Guition JC1060P470: an ESP32-P4, a 7" 1024x600 display
-on a JD9165 controller over MIPI-DSI, WiFi and BLE in an ESP32-C6 beside it.
-The code is the same, the pins of its display are set in the same
-`main/display.c`, the button is GPIO 35. Tested on one board with a chip of
-revision 1.3.
+on a JD9165 controller over MIPI-DSI, WiFi and BLE in an ESP32-C6 beside it,
+the button GPIO 35. Tested on one board with a chip of revision 1.3.
+
+The third board is a Guition JC8012P4A1C: an ESP32-P4, a 10.1" 800x1280
+display on a JD9365 controller over MIPI-DSI (the panel is portrait, the
+clock turns it to 1280x800 as the 7-inch one lies), WiFi and BLE in an
+ESP32-C6 beside it, the button again GPIO 35. Its touch panel, a GSL3680,
+keeps no firmware of its own: the one who builds makes
+`main/jc8012p4a1c_touch.fw` from the board's package (the header
+`esp_lcd_touch_gsl3680.h` of `JC8012P4A1C_I_W_Y.zip`) by DGX-DI's
+`tools/gsl_firmware.py --range 1664x896` — the vendor's array carries no
+licence to give away, so it is not in this repository:
+
+    python managed_components/jef-sure__dgx-di/tools/gsl_firmware.py esp_lcd_touch_gsl3680.h main/jc8012p4a1c_touch.fw --range 1664x896
+
+Without the file the clock still builds and runs; only the forecast cannot be
+leafed through on this board.
+
+None of these pins is in the code of the clock. Each board is described once,
+as data, by [jef-sure/boards](https://github.com/jef-sure/esp32-component-boards):
+its display, its touch panel and its button, their pins and buses, the way the
+display lies and the calibration of the touch measured on such a board. The
+clock asks for a display, a touch panel and a button and gets those of the
+board it is built for. Another board is one of the catalog of the component,
+or a board of the program described the same way in `components/local-boards/`
+beside the clock, see
+[the docs of the component](https://github.com/jef-sure/esp32-component-boards/blob/main/docs/en/modules.md).
 
 # Build
 
-ESP-IDF 5.2 or newer is needed. I built and tested under 5.5.4 and 6.0.1, on
-one board, and did not test under versions 5.2 to 5.4. The components,
-[dgx](https://github.com/jef-sure/esp32-component-dgx) 0.8.1 or newer included, are
-downloaded by the component manager. The weather icons are made from their font
+ESP-IDF 5.5 or newer is needed, the version jef-sure/boards takes. I built
+under 6.1. The components,
+[dgx](https://github.com/jef-sure/esp32-component-dgx), the latest version, and
+[boards](https://github.com/jef-sure/esp32-component-boards) included, are
+downloaded by the component manager, and a build takes only what its board
+needs: the driver of the touch panel of the 7-inch board comes with that board
+alone. The weather icons are made from their font
 during the build by the `font2c` utility of dgx, which is built on the spot:
 the computer needs a C compiler, `pkg-config` and the FreeType development
 files (`libfreetype-dev` on Debian and Ubuntu).
 
-    idf.py set-target esp32
-    idf.py build
-    idf.py -p /dev/ttyUSB0 flash monitor
+A board is built by its preset of `CMakePresets.json`, in a directory of its
+own, `build/<board>`, with its file of settings, `sdkconfig.defaults.<board>`,
+read before the clock's own: no `set-target`, no `menuconfig`, and nothing
+rebuilds when you go from one board to another. The names are those of the
+catalog of jef-sure/boards: `cyd_s028r` for the CYD, `jc1060p470c` for the
+7-inch, `jc8012p4a1c` for the 10.1-inch. ESP-IDF 6 reads the presets:
+`idf.py build` builds the current board, the 10.1-inch, and `--preset` names
+another:
 
-The board with an ESP32-P4 has another target: `idf.py set-target esp32p4`. It
-needs ESP-IDF 5.5 or newer, I built under 6.0.1. I did not test under 6.0.3
-and 6.1: by the
-[note of dgx](https://github.com/jef-sure/esp32-component-dgx/blob/main/docs/dsi-display-en.md)
-the exchange of bytes in the 2D DMA is broken there. The configuration is for
-a chip of a revision below 3; for a later one remove the line
-`CONFIG_ESP32P4_SELECTS_REV_LESS_V3` from `sdkconfig.defaults.esp32p4`. The
-firmware of the ESP32-C6 of the board must be of the same major version of
-esp_hosted as the clock has: with the factory 2.3.2 the setup of the network
-over BLE did not start until I updated it to 3.0.9.
+    idf.py build
+    idf.py --preset cyd_s028r build
+    idf.py --preset cyd_s028r -p /dev/ttyUSB0 flash monitor
+
+ESP-IDF 5 does not read the presets; there the board is named on the command
+line:
+
+    idf.py -B build/cyd_s028r -D SDKCONFIG=sdkconfig.cyd_s028r -D BOARD=cyd_s028r build
+
+The files of the boards and the presets are made by the component from its
+data, and made again the same way after it is updated:
+
+    python3 managed_components/jef-sure__boards/tools/board_select.py cyd_s028r jc1060p470c jc8012p4a1c .
+    python3 managed_components/jef-sure__boards/tools/board_select.py --again .
+
+`board_select.py --current <board> .` makes another board the current one.
+The file of the 7-inch board is for a chip of revision 1.3, the one of the
+10.1-inch for revision 3.2, and a build for a chip below revision 3 does not
+start on one of revision 3 or later, nor the other way round. A board with a
+chip of another revision is named with `--revision`, for example
+`board_select.py jc8012p4a1c --revision 1.3 .`. The firmware of the ESP32-C6
+of the board must be of the same major version of esp_hosted as the clock
+has: with the factory 2.3.2 the setup of the network over BLE did not start
+until I updated it to 3.0.9.
 
 The list of time zones is made during the build from the tz database of the
 machine that builds: the script `misc/generate_tzones.py` takes it from
@@ -113,14 +157,17 @@ restarts and works without BLE from then on.
 
 ## Settings page
 
-The BOOT button restarts the clock into the settings mode. How long it is
-pressed does not matter. The clock connects to the network and shows the
-address of the page as text and as a QR code:
+The BOOT button restarts the clock into the settings mode; on a board with a
+touch panel (the ESP32-P4) a swipe down from the top edge of the screen does
+the same — the button hides behind the back cover. How long the
+button is pressed does not matter. The clock connects to the network and
+shows the address of the page as text and as a QR code:
 
 ![The settings screen: the address of the page as a QR code and as text](./settings-screen.jpg "The settings screen: the address of the page as a QR code and as text")
 
 The page waits for 5 minutes, then the clock goes back to work. Pressing the
-button again closes it too. Entering the settings on video:
+button again closes it too, and so does a swipe up from the bottom edge of
+the screen on a board with a touch panel. Entering the settings on video:
 
 [![Video: entering the settings](./video-settings.jpg)](https://youtu.be/48G7s-aJNIw)
 

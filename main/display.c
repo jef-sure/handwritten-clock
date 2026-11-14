@@ -1,4 +1,3 @@
-#include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -14,6 +13,8 @@
 #endif
 #include "drivers/vscreen.h"
 
+#include "boards.h"
+#include "boards_dgx.h"
 #include "display.h"
 
 static const char *TAG = "display";
@@ -196,89 +197,17 @@ bool display_start(void)
 }
 
 /*
- * The display of the board is the one whose driver is on in the configuration.
- * Everything above knows nothing of it but a screen of 16 bits a pixel.
+ * The display of the board, as jef-sure/boards sets it up from the data of the board chosen: its panel, its bus, its
+ * light and the way it lies. Everything above knows nothing of it but a screen of 16 bits a pixel.
  */
-#if CONFIG_DGX_ENABLE_JD9165
-
-#include "bus/dgx_dsi_esp32.h"
-#include "drivers/jd9165.h"
-
-/* Guition JC1060P470: JD9165 1024x600 on two lanes of MIPI-DSI */
-static const int LCD_DSI_LANES = 2;
-static const int LCD_DSI_LANE_MBPS = 750;
-static const int LCD_PHY_LDO_CHAN = 3; /* the regulator of the chip that powers the DSI PHY */
-static const int LCD_PHY_LDO_MV = 2500;
-static const int LCD_PIN_NUM_RST = 0;
-static const int LCD_PIN_NUM_BACKLIGHT = 23; /* on at high level */
-
 dgx_screen_t *display_init(void)
 {
-    dgx_bus_protocols_t *bus = dgx_dsi_init(0, LCD_DSI_LANES, LCD_DSI_LANE_MBPS, LCD_PHY_LDO_CHAN, LCD_PHY_LDO_MV);
-    if (!bus) {
-        ESP_LOGE(TAG, "dgx_dsi_init failed");
+    board_display_t board;
+    if (!board_display_init(&board)) {
+        ESP_LOGE(TAG, "board_display_init failed");
         return NULL;
     }
-    /* two frame buffers: what the display task puts as one batch is seen whole, from the next frame on */
-    dgx_screen_t *screen = dgx_jd9165_init(bus, (gpio_num_t)LCD_PIN_NUM_RST, 16, DgxScreenRGB, DgxDsiTwoFrames);
-    if (!screen) {
-        ESP_LOGE(TAG, "dgx_jd9165_init failed");
-        bus->dispose(bus);
-        return NULL;
-    }
-    dgx_jd9165_orientation(screen, DgxScreenLeftRight, DgxScreenTopBottom, false);
-    /* the light goes on over a black frame buffer, not over what the panel had before */
-    gpio_set_direction((gpio_num_t)LCD_PIN_NUM_BACKLIGHT, GPIO_MODE_OUTPUT);
-    gpio_set_level((gpio_num_t)LCD_PIN_NUM_BACKLIGHT, 1);
-    display = screen;
-    display_bus = bus;
-    return screen;
+    display = board_dgx_screen(&board);
+    display_bus = board_dgx_bus(&board);
+    return display;
 }
-
-#elif CONFIG_DGX_ENABLE_SPI_ILI_9341
-
-#include "driver/spi_common.h"
-
-#include "bus/dgx_spi_esp32.h"
-#include "drivers/ili9341.h"
-
-/* CYD (ESP32-2432S028): ILI9341 320x240 on its own SPI bus */
-#define LCD_HOST SPI2_HOST
-
-static const int LCD_PIN_NUM_MOSI = 13;
-static const int LCD_PIN_NUM_MISO = 12;
-static const int LCD_PIN_NUM_CLK = 14;
-static const int LCD_PIN_NUM_CS = 15;
-static const int LCD_PIN_NUM_DC = 2;
-static const int LCD_PIN_NUM_RST = GPIO_NUM_NC;
-static const int LCD_PIN_NUM_BACKLIGHT = 21;
-static const int LCD_SPI_CLOCK_MHZ = 40;
-
-dgx_screen_t *display_init(void)
-{
-    dgx_bus_protocols_t *bus = dgx_spi_init(
-        LCD_HOST, SPI_DMA_CH_AUTO,
-        (gpio_num_t)LCD_PIN_NUM_MOSI, (gpio_num_t)LCD_PIN_NUM_MISO,
-        (gpio_num_t)LCD_PIN_NUM_CLK, (gpio_num_t)LCD_PIN_NUM_CS,
-        (gpio_num_t)LCD_PIN_NUM_DC, LCD_SPI_CLOCK_MHZ * 1000 * 1000, 0);
-    if (!bus) {
-        ESP_LOGE(TAG, "dgx_spi_init failed");
-        return NULL;
-    }
-    dgx_screen_t *screen = dgx_ili9341_init(
-        bus, (gpio_num_t)LCD_PIN_NUM_RST, (gpio_num_t)LCD_PIN_NUM_BACKLIGHT, 16, DgxScreenRGB);
-    if (!screen) {
-        ESP_LOGE(TAG, "dgx_ili9341_init failed");
-        bus->dispose(bus);
-        return NULL;
-    }
-    /* landscape */
-    dgx_ili9341_orientation(screen, DgxScreenRightLeft, DgxScreenTopBottom, true);
-    display = screen;
-    display_bus = bus;
-    return screen;
-}
-
-#else
-#error "No display: turn on the dgx driver of the display of the board, see sdkconfig.defaults.<target>"
-#endif

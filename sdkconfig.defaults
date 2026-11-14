@@ -1,4 +1,4 @@
-# What every board has; the board itself is in sdkconfig.defaults.<target>
+# What every board has, read after the file of the board, sdkconfig.defaults.<board>
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_FREERTOS_HZ=1000
 

@@ -1,0 +1,34 @@
+{
+    "version": 3,
+    "vendor": {"jef-sure/boards": {"made by": "board_select.py --again .", "follows": "jc8012p4a1c"}},
+    "configurePresets": [
+        {
+            "name": "default",
+            "displayName": "The current board: Guition JC8012P4A1C",
+            "generator": "Ninja",
+            "binaryDir": "build/jc8012p4a1c",
+            "cacheVariables": {"BOARD": "jc8012p4a1c", "IDF_TARGET": "esp32p4", "SDKCONFIG": "sdkconfig.jc8012p4a1c"}
+        },
+        {
+            "name": "cyd_s028r",
+            "displayName": "CYD (ESP32-2432S028R)",
+            "generator": "Ninja",
+            "binaryDir": "build/cyd_s028r",
+            "cacheVariables": {"BOARD": "cyd_s028r", "IDF_TARGET": "esp32", "SDKCONFIG": "sdkconfig.cyd_s028r"}
+        },
+        {
+            "name": "jc1060p470c",
+            "displayName": "Guition JC1060P470C",
+            "generator": "Ninja",
+            "binaryDir": "build/jc1060p470c",
+            "cacheVariables": {"BOARD": "jc1060p470c", "IDF_TARGET": "esp32p4", "SDKCONFIG": "sdkconfig.jc1060p470c"}
+        },
+        {
+            "name": "jc8012p4a1c",
+            "displayName": "Guition JC8012P4A1C",
+            "generator": "Ninja",
+            "binaryDir": "build/jc8012p4a1c",
+            "cacheVariables": {"BOARD": "jc8012p4a1c", "IDF_TARGET": "esp32p4", "SDKCONFIG": "sdkconfig.jc8012p4a1c"}
+        }
+    ]
+}

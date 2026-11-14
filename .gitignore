@@ -33,6 +33,12 @@ build[0-9]*/
 flasher_args.json
 sdkconfig.old
 sdkconfig
+# the sdkconfig of each board, which its preset makes from its defaults beside them, and the snapshots
+# jef-sure/boards keeps of them
+sdkconfig.*
+!sdkconfig.defaults
+!sdkconfig.defaults.*
+.boards/
 
 # ESP-IDF dependencies
 # For older versions or manual component management
@@ -65,6 +71,8 @@ env/
 
 # Language Servers
 .clangd/
+# the index of clangd, which the editor makes while it works
+.cache/
 .ccls-cache/
 compile_commands.json
 
@@ -81,9 +89,13 @@ Desktop.ini
 
 # Versions of the components the build has chosen
 dependencies.lock
+dependencies.lock.*
 
 # The development container is a local setup
 .devcontainer/
 
 # Editor settings with paths of one machine
 .vscode/
+
+# The firmware of the touch panel of the JC8012P4A1C, the vendor's array with no licence to give away: made by the one who builds, see the README
+main/jc8012p4a1c_touch.fw

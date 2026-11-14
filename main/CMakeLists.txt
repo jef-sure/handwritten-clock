@@ -1,7 +1,27 @@
+# the touch panel of the 10.1-inch board keeps no firmware of its own: the vendor's array
+# has no licence to give away, so the one who builds makes main/jc8012p4a1c_touch.fw from
+# the board's package (DGX-DI tools/gsl_firmware.py --range 1664x896), and only then the
+# GSL3680 of that board can be started; a build without the file still builds and runs,
+# with the touch of that board off (CLOCK_TOUCH_FW below tells touch.c which way it is)
+set(TOUCH_FW)
+if(CONFIG_BOARD_JC8012P4A1C)
+    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/jc8012p4a1c_touch.fw")
+        set(TOUCH_FW "jc8012p4a1c_touch.fw")
+    else()
+        message(STATUS "No jc8012p4a1c_touch.fw: the touch of the 10.1-inch board is off, see the README")
+    endif()
+endif()
+
 idf_component_register(SRCS "main.c" "display.c" "clock_face.c" "city_face.c" "net.c" "settings.c" "tzones.c"
                          "weather.c" "weather_face.c" "status_face.c"
-                         "http_get.c" "location.c" "setup_screen.c" "webserver.c" "touch.c"
+                         "http_get.c" "location.c" "setup_screen.c" "webserver.c" "touch.c" "cp_ota.c"
+                         EMBED_FILES ${TOUCH_FW}
                     INCLUDE_DIRS ".")
+
+# touch.c takes the touch of the 10.1-inch board when its firmware is embedded above
+if(TOUCH_FW)
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC CLOCK_TOUCH_FW=1)
+endif()
 
 # the weather icons are made by dgx at build time from the Weather Icons font, 24 pixels high,
 # with the symbols of the table of weather.c and no others

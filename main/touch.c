@@ -2,17 +2,17 @@
 
 #if CONFIG_CLOCK_FORECAST
 
-#include "driver/i2c_master.h"
-#include "esp_lcd_panel_io.h"
-#include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "boards.h"
+#include "boards_dgx_di.h"
 #include "dgx_di.h"
-#include "dgx_di_esp_lcd_touch.h"
 
+#include "settings.h"
 #include "touch.h"
 #include "weather.h"
 #include "weather_face.h"
@@ -24,24 +24,12 @@ static const char *TAG = "touch";
 /* A tap is shorter than this; two of them so close one after another are a double tap. */
 #define TAP_MS        300
 #define DOUBLE_TAP_MS 400
+static dgx_di_pointer_t *pointer;
+static dgx_di_touch_t   touch;
 
-/*
- * Guition JC1060P470: a GT911 at 0x5D on I2C, SDA 7, SCL 8; its reset and
- * interrupt are not needed. The display of 1024x600 measures 154x86 mm.
- */
-enum { TOUCH_SDA = 7, TOUCH_SCL = 8, TOUCH_FINGERS = 5, DISPLAY_MM_W = 154, DISPLAY_MM_H = 86 };
-
-/*
- * Its calibration, measured on a board of this kind by DGX-DI's
- * dgx_di_calibrate_measure on 2026-10-19 for DGX-GE (boards/jc1060p470.c):
- * the panel lies as the display does; touches were 10.1 pixels off on average
- * without it, 3.3 with it.
- */
-static const dgx_di_calibration_t calibration = {.version = 1, .size = sizeof(dgx_di_calibration_t), .x_min = 0, .x_max = 1023, .y_min = 0, .y_max = 599, .width = 1024, .height = 600, .flags = 0, .knots_x = 3, .knots_y = 3, .rounds = 3, .affine = {66150, 221, -683737, 460, 66859, -1265431}, .x = {{48, 48}, {512, 512}, {975, 975}}, .y = {{49, 48}, {298, 300}, {552, 551}}, .down_ms = 0, .up_ms = 60, .blink_ms = 0, .gap_ms = 0, .off_tenths = 101, .worst_tenths = 210, .left_tenths = 33, .left_worst_tenths = 70};
-
-static dgx_di_esp_lcd_touch_t panel;
-static dgx_di_pointer_t       pointer;
-static dgx_di_touch_t         touch;
+/* the panel is read for the page of settings, not for the clock; and a swipe there has asked to close it */
+static bool          settings_page;
+static volatile bool close_asked;
 
 static void touch_task(void *arg)
 {
@@ -52,9 +40,23 @@ static void touch_task(void *arg)
         vTaskDelayUntil(&woken, pdMS_TO_TICKS(READ_MS));
         uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
         int      x, y;
-        dgx_di_pointer_read(&pointer, now_ms);
-        bool down = dgx_di_pointer_first(&pointer, &x, &y);
+        dgx_di_pointer_read(pointer, now_ms);
+        bool down = dgx_di_pointer_first(pointer, &x, &y);
         dgx_di_touch_take(&touch, x, y, down, now_ms);
+        if (settings_page) {
+            /* a swipe up from the bottom edge closes the page, as the BOOT button does there */
+            if ((touch.edge & DGX_DI_EDGE_BOTTOM) && !close_asked) {
+                ESP_LOGI(TAG, "A swipe from the bottom edge: the page of settings is closed");
+                close_asked = true;
+            }
+            continue;
+        }
+        /* a swipe down from the top edge: the page of settings, as the BOOT button that hides behind the back cover */
+        if (touch.edge & DGX_DI_EDGE_TOP) {
+            ESP_LOGI(TAG, "A swipe from the top edge: restart into the page of settings");
+            settings_ask_boot(BOOT_WEB_SETTINGS);
+            esp_restart();
+        }
         /* what set out from the symbol */
         int left, top, width, height;
         weather_face_symbol_box(&left, &top, &width, &height);
@@ -74,29 +76,41 @@ static void touch_task(void *arg)
     }
 }
 
+/*
+ * The touch panel over the display, as jef-sure/boards starts it from the data of the board: its bus, its chip and the
+ * calibration measured on a board of this kind. The GSL3680 of the 10.1-inch board keeps no firmware of its own: the
+ * build embeds main/jc8012p4a1c_touch.fw when it is there, see the README.
+ */
+#ifdef CLOCK_TOUCH_FW
+extern const uint8_t touch_fw_start[] asm("_binary_jc8012p4a1c_touch_fw_start");
+extern const uint8_t touch_fw_end[] asm("_binary_jc8012p4a1c_touch_fw_end");
+#endif
+
 bool touch_start(const dgx_screen_t *screen)
 {
-    i2c_master_bus_handle_t       bus;
-    const i2c_master_bus_config_t bus_config = {.i2c_port = I2C_NUM_0, .sda_io_num = TOUCH_SDA, .scl_io_num = TOUCH_SCL, .clk_source = I2C_CLK_SRC_DEFAULT,
-                                                .glitch_ignore_cnt = 7, .flags.enable_internal_pullup = true};
-    if (i2c_new_master_bus(&bus_config, &bus) != ESP_OK) {
-        ESP_LOGE(TAG, "No I2C bus for the touch panel");
+#ifdef CLOCK_TOUCH_FW
+    board_touch_firmware_set(touch_fw_start, (size_t)(touch_fw_end - touch_fw_start));
+#endif
+    board_display_t display;
+    board_touch_t   panel;
+    if (!board_display_init(&display) || !board_touch_start(&display, &panel)) {
+        ESP_LOGE(TAG, "board_touch_start failed");
         return false;
     }
-    esp_lcd_panel_io_handle_t     io;
-    esp_lcd_panel_io_i2c_config_t io_config = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
-    io_config.scl_speed_hz = 400000;
-    const esp_lcd_touch_config_t config = {.x_max = 1024, .y_max = 600, .rst_gpio_num = GPIO_NUM_NC, .int_gpio_num = GPIO_NUM_NC};
-    esp_lcd_touch_handle_t       handle = NULL;
-    if (esp_lcd_new_panel_io_i2c(bus, &io_config, &io) != ESP_OK || esp_lcd_touch_new_i2c_gt911(io, &config, &handle) != ESP_OK) {
-        ESP_LOGE(TAG, "No GT911 answers");
-        return false;
-    }
-    dgx_di_esp_lcd_touch_init(&panel, handle, TOUCH_FINGERS, true);
-    dgx_di_pointer_init(&pointer, &panel.device, 0, screen);
-    if (!dgx_di_pointer_calibrate(&pointer, &calibration)) ESP_LOGW(TAG, "The calibration is not for this panel or this display");
-    dgx_di_touch_display(&touch, screen, DISPLAY_MM_W, DISPLAY_MM_H);
+    pointer = board_dgx_di_pointer(&panel);
+    dgx_di_touch_display(&touch, screen, display.mm_w, display.mm_h);
     return xTaskCreate(touch_task, "touch", 4096, NULL, tskIDLE_PRIORITY + 2, NULL) == pdPASS;
+}
+
+bool touch_start_settings(const dgx_screen_t *screen)
+{
+    settings_page = true;
+    return touch_start(screen);
+}
+
+bool touch_close_asked(void)
+{
+    return close_asked;
 }
 
 #endif

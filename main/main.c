@@ -4,7 +4,6 @@
 #include <sys/time.h>
 #include <time.h>
 
-#include "driver/gpio.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -20,6 +19,8 @@
 #include "city_face.h"
 #include "status_face.h"
 #include "clock_face.h"
+#include "cp_ota.h"
+#include "boards.h"
 #include "display.h"
 #include "net.h"
 #include "settings.h"
@@ -38,12 +39,6 @@ static const char *TAG = "main";
  * long it is held means nothing: such a button is held by a hand that takes
  * the clock.
  */
-/* BOOT is a pin the chip names: GPIO 0 of an ESP32, GPIO 35 of an ESP32-P4, whose GPIO 0 resets the display on Guition JC1060P470 */
-#if CONFIG_IDF_TARGET_ESP32P4
-#define BUTTON_GPIO GPIO_NUM_35
-#else
-#define BUTTON_GPIO GPIO_NUM_0
-#endif
 /* The page of settings waits for somebody so long, and so long for the network before that. */
 #define WEB_SETTINGS_TIMEOUT_MS 300000
 #define WEB_NETWORK_TIMEOUT_MS  60000
@@ -88,19 +83,18 @@ static void on_weather(const weather_now_t *now)
     clock_face_set_sun((time_t)now->sunrise, (time_t)now->sunset);
 }
 
+/* the first button of the data of the board, its BOOT: GPIO 0 of the CYD, GPIO 35 of the boards with an ESP32-P4;
+   its pin is set up at the first call */
 static void button_init(void)
 {
-    const gpio_config_t config = {
-        .pin_bit_mask = 1ULL << BUTTON_GPIO,
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
-    };
-    gpio_config(&config);
+    bool pressed;
+    if (!board_button(&pressed)) ESP_LOGW(TAG, "board_button: the board has no button");
 }
 
 static bool button_is_pressed(void)
 {
-    return gpio_get_level(BUTTON_GPIO) == 0;
+    bool pressed = false;
+    return board_button(&pressed) && pressed;
 }
 
 /* The page of settings is a boot of its own: the button asks for it and restarts. */
@@ -116,8 +110,8 @@ static void button_task(void *arg)
 
 /*
  * The page of settings: the screen shows its address as a QR code and as
- * text until the settings are saved or left, the button is pressed or the
- * time is out. Returns false when the network kept gives no connection: the
+ * text until the settings are saved or left, the button is pressed, a swipe
+ * goes up from the bottom edge or the time is out. Returns false when the network kept gives no connection: the
  * page cannot be reached then, and neither can its way to forget the network.
  */
 static bool web_settings(dgx_screen_t *screen)
@@ -142,11 +136,18 @@ static bool web_settings(dgx_screen_t *screen)
         strlcpy(state, address, sizeof(state));
     }
     setup_screen_draw(screen, "Settings", url, state);
+#if CONFIG_CLOCK_FORECAST
+    /* a swipe up from the bottom edge closes the page as well */
+    touch_start_settings(screen);
+#endif
     /* the press that has brought here may still last; the next one closes the page */
     bool released = false;
     for (int waited_ms = 0; waited_ms < WEB_SETTINGS_TIMEOUT_MS && !web_is_done(); waited_ms += 50) {
         bool pressed = button_is_pressed();
         if (released && pressed) break;
+#if CONFIG_CLOCK_FORECAST
+        if (touch_close_asked()) break;
+#endif
         if (!pressed) released = true;
         vTaskDelay(pdMS_TO_TICKS(50));
     }
@@ -198,6 +199,16 @@ void app_main(void)
     ret = net_init();
     bool radio = ret == ESP_OK;
     if (!radio) ESP_LOGE(TAG, "No Wi-Fi: %s", esp_err_to_name(ret));
+    /* the radio beside the chip runs the esp_hosted the clock does; a newer one in the partition is pushed over SDIO */
+    if (radio) {
+        esp_err_t ota = cp_ota_update();
+        if (ota == ESP_OK) {
+            ESP_LOGI(TAG, "The radio beside is updated: restarting into the new one");
+            esp_restart();
+        } else if (ota != ESP_ERR_NOT_FOUND) {
+            ESP_LOGW(TAG, "The radio beside keeps its firmware: %s", esp_err_to_name(ota));
+        }
+    }
     button_init();
     /* a setup has the screen and the memory to itself; the clock comes with the next boot */
     boot_mode_t boot = settings_take_boot();

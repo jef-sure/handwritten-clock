@@ -2,13 +2,25 @@ menu "Handwritten clock"
 
 config CLOCK_FORECAST
     bool "The forecast for a day, leafed through by swipes on the weather symbol"
-    default y if IDF_TARGET_ESP32P4
+    # BOARD_TOUCH is an int of jef-sure/boards: a bare "depends on BOARD_TOUCH" is false at any value
+    depends on BOARD_TOUCH != 0 && SPIRAM
+    default y
     help
         The weather of the next 24 hours in steps of 3 hours, from the
         forecast of OpenWeatherMap. A swipe to the left on the symbol of the
         weather shows the next step, to the right the one before; the time
         the weather is for stands behind the symbol. A double tap there, or
         a minute without a touch, brings the weather of now back. Needs the
-        touch panel of the board: the GT911 of the Guition JC1060P470.
+        touch panel of the board and PSRAM, where the frames of the time
+        behind the symbol are kept: the CYD has the panel, not the PSRAM.
+
+config CLOCK_CP_OTA_FORCE
+    bool "Push the firmware of the radio beside even when it runs the same esp_hosted"
+    depends on IDF_TARGET_ESP32P4
+    help
+        The clock sends the firmware of the ESP32-C6 to it only when the C6
+        runs another esp_hosted than the clock itself. With this on, it is
+        sent every boot, to put a firmware of the same version back, for
+        example one that the board has lost a feature from. Off by default.
 
 endmenu
