@@ -16,7 +16,26 @@ from one into another.
 This is the second version of a clock from 2021. The first one is described in
 an [article on Habr](https://habr.com/ru/articles/818873/) (in Russian) and
 stays under the tag `2021`. The idea and the layout of the screen come from it;
-the code is written anew.
+the code is written anew. This version, with the font and the library it is
+made of, is described in [another article](https://habr.com/ru/articles/1093548/)
+(in Russian), and in English in the project
+[Bringing text to life on an ESP32](https://hackaday.io/project/206968-bringing-text-to-life-on-an-esp32)
+on Hackaday.io.
+
+# Documentation
+
+  1. [What is on the screen](docs/en/screen.md): the time, the weather, the
+     name of the place, the signs of waiting, day and night, the forecast;
+  2. [Setting it up](docs/en/setup.md): the network from a phone, the page of
+     settings, what the clock keeps;
+  3. [Boards](docs/en/hardware.md): the three boards, the touch panel of the
+     10.1-inch one, the radio beside the ESP32-P4, another board;
+  4. [Building](docs/en/building.md): ESP-IDF, a preset for each board, the
+     options, what the build makes;
+  5. [The place, the time and the weather](docs/en/place-time-weather.md):
+     what the clock asks of the Internet, and how it finds the time zone;
+  6. [How the code works](docs/en/how-it-works.md): the tasks, the one that
+     owns the display, the page cut up at build time, NVS, memory.
 
 # What is on the screen
 
@@ -37,7 +56,10 @@ the name of the city at the bottom.
   6. After the start three signs in the top line show what the clock is still
      waiting for: the WiFi sign for the connection, "Z" for the time from the
      network, "W" for the weather. Once it has got what it waited for, a sign
-     leaves.
+     leaves;
+  7. On a board with a touch panel and PSRAM a swipe on the weather symbol
+     leafs through the forecast for a day, in steps of 3 hours; the time of
+     each moment stands beside the symbol.
 
 The weather symbols flowing one into another, close up:
 
@@ -211,7 +233,8 @@ the script `misc/split_to_template.py` cuts it into pieces at places like
 
 # Trade-offs
 
-  1. There is no forecast, only the weather now;
+  1. The forecast is leafed through only on a board with a touch panel and
+     PSRAM, the two Guition boards; the CYD shows the weather of now alone;
   2. The time zone by the nearest place is sometimes wrong where a zone without
      summer time is near: El Paso gets the zone of Phoenix. Then the zone must
      be chosen on the page;
