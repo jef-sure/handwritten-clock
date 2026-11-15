@@ -1,5 +1,5 @@
 # board_select.py jc1060p470c
-# from jef-sure/boards 0.1.4: board_select.py --again PROJECT_DIR makes it again when the component changes
+# from jef-sure/boards 0.2.0: board_select.py --again PROJECT_DIR makes it again when the component changes
 # The board of this project, chosen by tools/board_select.py of jef-sure/boards: jc1060p470c
 # Read before the project's own sdkconfig.defaults. Made from the data of the component: do not edit,
 # run board_select.py again to change the board.
@@ -24,6 +24,22 @@ CONFIG_SPIRAM_MODE_HEX=y
 # drawing goes through the cache of the PSRAM: a larger one makes it faster and takes internal RAM
 CONFIG_CACHE_L2_CACHE_256KB=y
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
+
+# Wi-Fi and Bluetooth LE are in the ESP32-C6 beside the chip, on SDIO: esp_hosted talks to it. Its pins are those of
+# buses.sdio.sdio0 of board.json, on slot 1 of the SDIO host, four data lines; tools/check_boards.py checks they agree.
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+CONFIG_ESP_HOSTED_HOST_SDIO_BUS_WIDTH_4=y
+CONFIG_ESP_HOSTED_HOST_SDIO_PIN_CLK=18
+CONFIG_ESP_HOSTED_HOST_SDIO_PIN_CMD=19
+CONFIG_ESP_HOSTED_HOST_SDIO_PIN_D0=14
+CONFIG_ESP_HOSTED_HOST_SDIO_PIN_D1=15
+CONFIG_ESP_HOSTED_HOST_SDIO_PIN_D2=16
+CONFIG_ESP_HOSTED_HOST_SDIO_PIN_D3=17
+CONFIG_ESP_HOSTED_HOST_RESET_GPIO=54
+# The Bluetooth controller is in the C6 too: a program's NimBLE reaches it through esp_hosted, not a UART.
+CONFIG_ESP_HOSTED_HOST_FEAT_BT=y
+CONFIG_BT_CONTROLLER_DISABLED=y
+CONFIG_BT_NIMBLE_TRANSPORT_UART=n
 
 # What revision 1.3 of the chip takes, from catalog/mcu/
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y

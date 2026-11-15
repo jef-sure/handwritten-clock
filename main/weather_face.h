@@ -18,7 +18,7 @@ typedef struct {
     dgx_screen_t *screen;
     int           x, y, width, height; /* the place of the weather on the screen */
     int           symbol_width;        /* of it, at the left, for the symbol; the temperature has the rest */
-    uint16_t      time_ink, time_ink_night; /* of the time behind the symbol, as of the clock (CONFIG_CLOCK_FORECAST) */
+    uint32_t      time_ink, time_ink_night; /* of the time behind the symbol, as of the clock, 0xRRGGBB (CONFIG_CLOCK_FORECAST) */
 } weather_face_config_t;
 
 /* Starts the task that draws; the place stays empty until the first weather is shown. */

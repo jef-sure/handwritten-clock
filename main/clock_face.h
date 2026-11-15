@@ -20,8 +20,8 @@ typedef struct {
     dgx_screen_t   *screen;
     int             x, y, width, height; /* the place of the time on the screen */
     clock_seconds_t seconds;
-    uint16_t        paper;      /* color of the screen */
-    uint16_t        ink, ink_night; /* of the time by day and by night; one goes into the other around sunrise and sunset */
+    uint32_t        paper;          /* color of the screen, 0xRRGGBB */
+    uint32_t        ink, ink_night; /* of the time by day and by night, 0xRRGGBB; one goes into the other around sunrise and sunset */
     /*
      * Told how much of the night it is, 0: day .. 1: night, whenever that
      * changes: what else is on the screen takes its color of the night with

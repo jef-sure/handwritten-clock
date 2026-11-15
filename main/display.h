@@ -76,7 +76,7 @@ void display_pace(int64_t *next_us);
 void display_show(SemaphoreHandle_t hold, dgx_screen_t *band, int x, int y, uint16_t *lut);
 /*
  * or only the part that has been drawn into since it was shown last. The
- * screen says which: a batch must be open on it, dgx_screen_progress_up()
+ * screen says which: a batch must be open on it, dgx_screen_batch_begin()
  * once after it is made. Nothing drawn: the screen stays with its owner,
  * nothing is asked.
  */

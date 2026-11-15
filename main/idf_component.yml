@@ -1,24 +1,15 @@
 dependencies:
   idf:
     version: ">=5.5.0"
-  # the boards: each described once as data by jef-sure/boards, which sets up the display, the touch and the button of
-  # the one chosen and brings what that board needs, the driver of its touch panel among them; ^0.1.4 takes the 0.1.x
-  # from it and no 0.2.0, which may change what a program calls
-  jef-sure/boards: "^0.1.4"
-  # dgx: the latest, whatever it is; the clock follows it
-  jef-sure/dgx: "*"
+  # the boards: each described once as data by jef-sure/boards, which sets up the display, the touch, the button and the
+  # radio of the one chosen and brings what that board needs, the driver of its touch panel and esp_hosted among them;
+  # ^0.2.0 takes the 0.2.x from it and no 0.3.0, which may change what a program calls
+  jef-sure/boards: "^0.2.0"
+  # dgx: the latest, whatever it is, the clock follows it; and no older than 0.11.1, whose calls it makes:
+  # handwriting from a context, the colors of the screen, dgx_vscreen.h, dgx_ease.h
+  jef-sure/dgx: ">=0.11.1"
   jef-sure/mjson: "^0.0.2"
   espressif/network_provisioning: "^1.0.0"
   espressif/mdns: "^1.4.0"
-  # ESP32-P4 has no radio: Wi-Fi and BLE are in the ESP32-C6 of the board
-  espressif/esp_wifi_remote:
-    version: "*"
-    rules:
-      - if: "target in [esp32p4]"
-  espressif/esp_hosted:
-    # as the radio of the boards runs it: another version on each side makes cp_ota push the firmware at every start
-    version: "3.0.10"
-    rules:
-      - if: "target in [esp32p4]"
   # the gestures of the forecast, of jef-sure/dgx-di; the panel under them comes with the board
   jef-sure/dgx-di: "^0.1.6"

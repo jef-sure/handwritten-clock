@@ -19,7 +19,6 @@
 #include "city_face.h"
 #include "status_face.h"
 #include "clock_face.h"
-#include "cp_ota.h"
 #include "boards.h"
 #include "display.h"
 #include "net.h"
@@ -170,9 +169,11 @@ void app_main(void)
     dgx_screen_t *screen = display_init();
     if (!screen) return;
     ESP_LOGI(TAG, "Screen %dx%d", screen->width, screen->height);
-    uint16_t paper = (uint16_t)dgx_rgb_to_16(0, 0, 0);
-    uint16_t ink = (uint16_t)dgx_rgb_to_16(150, 215, 240);
-    dgx_fill_rectangle(screen, 0, 0, screen->width, screen->height, paper);
+    /* the colors of the parts of the screen are 0xRRGGBB, as their tables of colors take them; the display takes the paper in its own way */
+    uint32_t paper = DGX_BLACK(dgx_rgb_to_24);
+    uint32_t ink = dgx_rgb_to_24(150, 215, 240);
+    uint32_t paper_shown = dgx_screen_rgb(screen, 0, 0, 0);
+    dgx_fill_rectangle(screen, 0, 0, screen->width, screen->height, paper_shown);
 
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -195,20 +196,13 @@ void app_main(void)
      * A radio that does not answer is no reason to stop: it may be a chip of
      * its own beside this one. The clock goes then from the time it has, with
      * no setup and no weather, and the sign of Wi-Fi in the top row waits.
+     * The radio beside an ESP32-P4 is waited for first; jef-sure/boards says
+     * in the log when it runs another esp_hosted than the clock.
      */
+    board_radio_start();
     ret = net_init();
     bool radio = ret == ESP_OK;
     if (!radio) ESP_LOGE(TAG, "No Wi-Fi: %s", esp_err_to_name(ret));
-    /* the radio beside the chip runs the esp_hosted the clock does; a newer one in the partition is pushed over SDIO */
-    if (radio) {
-        esp_err_t ota = cp_ota_update();
-        if (ota == ESP_OK) {
-            ESP_LOGI(TAG, "The radio beside is updated: restarting into the new one");
-            esp_restart();
-        } else if (ota != ESP_ERR_NOT_FOUND) {
-            ESP_LOGW(TAG, "The radio beside keeps its firmware: %s", esp_err_to_name(ota));
-        }
-    }
     button_init();
     /* a setup has the screen and the memory to itself; the clock comes with the next boot */
     boot_mode_t boot = settings_take_boot();
@@ -222,7 +216,7 @@ void app_main(void)
         /* with no network kept the setup waits for ever: it comes back empty-handed only when it could not start */
         if (net_provision(screen, kept ? WIFI_SETUP_TIMEOUT_MS : 0) || kept) esp_restart();
         ESP_LOGE(TAG, "No setup of Wi-Fi and no network: the clock goes without one");
-        dgx_fill_rectangle(screen, 0, 0, screen->width, screen->height, paper);
+        dgx_fill_rectangle(screen, 0, 0, screen->width, screen->height, paper_shown);
         radio = false;
     }
     if (radio) {
@@ -255,8 +249,8 @@ void app_main(void)
         .seconds = CLOCK_SECONDS_SMALL,
         .paper = paper,
         /* silver by day and copper by night, as the clock with the dots has it */
-        .ink = (uint16_t)DGX_SILVER(dgx_rgb_to_16),
-        .ink_night = (uint16_t)DGX_COPPER(dgx_rgb_to_16),
+        .ink = DGX_SILVER(dgx_rgb_to_24),
+        .ink_night = DGX_COPPER(dgx_rgb_to_24),
         /* the name of the place and the weather go into the night with the time */
         .on_night = on_night,
     };
@@ -274,8 +268,8 @@ void app_main(void)
         .height = down * 74 / 240,
         .symbol_width = symbol_width,
         /* the time behind the symbol, while the forecast is leafed through, as the clock has it */
-        .time_ink = (uint16_t)DGX_SILVER(dgx_rgb_to_16),
-        .time_ink_night = (uint16_t)DGX_COPPER(dgx_rgb_to_16),
+        .time_ink = DGX_SILVER(dgx_rgb_to_24),
+        .time_ink_night = DGX_COPPER(dgx_rgb_to_24),
     };
     /* the name kept is written at once, before the network says anything */
     city_face_config_t city_place = {
@@ -287,7 +281,7 @@ void app_main(void)
         .paper = paper,
         .ink = ink,
         /* copper by night, as the time */
-        .ink_night = (uint16_t)DGX_COPPER(dgx_rgb_to_16),
+        .ink_night = DGX_COPPER(dgx_rgb_to_24),
     };
     if (city_face_start(&city_place)) city_face_show(settings.place_name[0] ? settings.place_name : settings.city);
     /* after the name of the place: the clock tells it how much of the night it is */
@@ -296,8 +290,8 @@ void app_main(void)
     status_face_config_t status_place = {
         .screen = screen,
         .paper = paper,
-        .ink = (uint16_t)DGX_SILVER(dgx_rgb_to_16),
-        .ink_night = (uint16_t)DGX_COPPER(dgx_rgb_to_16),
+        .ink = DGX_SILVER(dgx_rgb_to_24),
+        .ink_night = DGX_COPPER(dgx_rgb_to_24),
         .connected = net_is_connected,
         .has_time = net_has_time,
         /* without a key of the weather service or a place no weather comes: nothing waits for it */

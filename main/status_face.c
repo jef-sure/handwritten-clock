@@ -9,7 +9,8 @@
 
 #include "dgx_draw.h"
 #include "dgx_hw_font.h"
-#include "drivers/vscreen.h"
+#include "dgx_lut.h"
+#include "dgx_vscreen.h"
 #include "fonts/font0ss.h"
 
 #include "display.h"
@@ -55,14 +56,14 @@ static dgx_font_t          *font;
 static dgx_screen_t        *band;
 static SemaphoreHandle_t    hold;
 static uint16_t             lut[256];
-static uint16_t             lut_ink;
+static uint32_t             lut_ink;
 static bool                 lut_made;
 static portMUX_TYPE         lock = portMUX_INITIALIZER_UNLOCKED;
 static float                night_wanted; /* 0: day .. 1: night, under the lock */
 static sign_t               signs[SIGNS];
 static int                  place;        /* width of the place of a sign */
 static int                  pen;
-static float                scale;        /* of the letters, pixels in a cell */
+static dgx_hw_context_t     hw;           /* how the letters are written: into the band, at their size, by the pen */
 static int                  base_y;       /* of their line in the band */
 
 /*
@@ -74,18 +75,14 @@ static bool recolor(void)
     portENTER_CRITICAL(&lock);
     float night = night_wanted;
     portEXIT_CRITICAL(&lock);
-    int      r = (int)lroundf(((cfg.ink >> 11) & 31) * (1 - night) + ((cfg.ink_night >> 11) & 31) * night);
-    int      g = (int)lroundf(((cfg.ink >> 5) & 63) * (1 - night) + ((cfg.ink_night >> 5) & 63) * night);
-    int      b = (int)lroundf((cfg.ink & 31) * (1 - night) + (cfg.ink_night & 31) * night);
-    uint16_t ink = (uint16_t)(r << 11 | g << 5 | b);
+    uint32_t ink = 0;
+    for (int shift = 0; shift < 24; shift += 8) {
+        float part = ((cfg.ink >> shift) & 0xff) * (1 - night) + ((cfg.ink_night >> shift) & 0xff) * night;
+        ink |= (uint32_t)lroundf(part) << shift;
+    }
     if (lut_made && ink == lut_ink) return false;
     /* paper is color 0 of the band and ink is color 255 */
-    for (int i = 0; i < 256; ++i) {
-        int lr = ((cfg.paper >> 11) & 31) + (((ink >> 11) & 31) - ((cfg.paper >> 11) & 31)) * i / 255;
-        int lg = ((cfg.paper >> 5) & 63) + (((ink >> 5) & 63) - ((cfg.paper >> 5) & 63)) * i / 255;
-        int lb = (cfg.paper & 31) + ((ink & 31) - (cfg.paper & 31)) * i / 255;
-        lut[i] = (uint16_t)(lr << 11 | lg << 5 | lb);
-    }
+    dgx_lut_gradient(lut, 0, 256, cfg.paper, ink);
     lut_ink = ink;
     lut_made = true;
     return true;
@@ -101,16 +98,17 @@ static void clear(sign_t *sign)
 /* The pen at the start of the letter, to write it or to take it away the way it was written. */
 static void pen_begin(sign_t *sign, pen_stage_t stage, int64_t now_us)
 {
-    int left, top, right, bottom;
     sign->stage = stage;
     sign->since_us = now_us;
     if (stage != PEN_WRITES && stage != PEN_ERASES) return;
-    if (!dgx_hw_text_box(font, sign->text, &left, &top, &right, &bottom)) return;
-    static dgx_hw_pace_t pace;
-    pace = dgx_hw_pace(font, BEND_EFFORT);
-    int x = sign->x + (int)lroundf((place - (right - left + 1) * scale) / 2 - left * scale);
-    dgx_hw_writing_begin_xy(&sign->writing, band, x, base_y, font, sign->text, scale, scale, DGX_PEN_SOFT | pen, stage == PEN_WRITES ? INK : 0, false,
-                            &pace);
+    /* the pixels the pen paints in the middle of the place */
+    int painted_left, painted_width;
+    if (!dgx_hw_bounds(&hw, sign->text, &painted_left, NULL, &painted_width, NULL)) return;
+    int x = sign->x + (place - painted_width) / 2 - painted_left;
+    /* with the paper for ink the pen takes the letter away */
+    dgx_hw_context_t pen_now = hw;
+    pen_now.color = stage == PEN_WRITES ? INK : 0;
+    dgx_hw_writing_begin_with(&sign->writing, &pen_now, x, base_y, sign->text);
 }
 
 /* A letter: written by the pen, standing, taken away by it, away for a while, and again. */
@@ -145,7 +143,7 @@ static void wifi_draw(sign_t *sign, int arcs)
     dgx_fill_rectangle(band, sign->x, 0, place, band->height, 0);
     int h = band->height, dot = pen > 1 ? pen / 2 + 1 : 1;
     int cx = sign->x + place / 2, cy = h - 1 - dot;
-    dgx_solid_circle(band, cx, cy, dot, INK);
+    dgx_fill_circle(band, cx, cy, DGX_PEN_SOFT | dot, INK);
     for (int i = 1; i <= arcs; ++i) {
         /* a quarter of a turn over the dot; the largest has its top a pen under the top of the band */
         int r = ((cy - pen) * i + ARCS / 2) / ARCS;
@@ -228,7 +226,7 @@ bool status_face_start(const status_face_config_t *config)
     int left, top, right, bottom;
     if (!dgx_hw_text_box(font, "W", &left, &top, &right, &bottom)) return false;
     /* a capital letter as tall as the row, less a pixel above and under it */
-    scale = (float)(cfg.height - 2) / (bottom - top + 1);
+    float scale = (float)(cfg.height - 2) / (bottom - top + 1);
     pen = (int)lroundf(scale * PEN_CELLS);
     if (pen < 1) pen = 1;
     scale = (float)(cfg.height - 2 - pen) / (bottom - top + 1);
@@ -240,7 +238,15 @@ bool status_face_start(const status_face_config_t *config)
         return false;
     }
     /* a batch that is never closed: the band keeps count of where it has been drawn into */
-    dgx_screen_progress_up(band);
+    dgx_screen_batch_begin(band);
+    hw = (dgx_hw_context_t){
+        .scr = band,
+        .font = font,
+        .scale_x = scale,
+        .width = DGX_PEN_SOFT | pen,
+        .color = INK,
+        .pace = dgx_hw_pace(font, BEND_EFFORT),
+    };
     for (int i = 0; i < SIGNS; ++i) {
         signs[i].x = i * place;
         signs[i].arcs = -1;

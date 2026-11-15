@@ -17,8 +17,8 @@
 typedef struct {
     dgx_screen_t *screen;
     int           x, y, width, height; /* the free part of the row */
-    uint16_t      paper;               /* color of the screen */
-    uint16_t      ink, ink_night;      /* of the signs by day and by night */
+    uint32_t      paper;               /* color of the screen, 0xRRGGBB */
+    uint32_t      ink, ink_night;      /* of the signs by day and by night, 0xRRGGBB */
     bool (*connected)(void);           /* the network is there */
     bool (*has_time)(void);            /* the time is the time of the network */
     bool (*has_weather)(void);         /* the first weather has come; NULL: no weather is waited for */

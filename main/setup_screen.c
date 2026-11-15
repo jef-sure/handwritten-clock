@@ -5,10 +5,10 @@
 #include "esp_log.h"
 #include "qrcodegen.h"
 
-#include "dgx_bits.h"
 #include "dgx_draw.h"
 #include "dgx_hw_font.h"
-#include "drivers/vscreen.h"
+#include "dgx_lut.h"
+#include "dgx_vscreen.h"
 #include "fonts/font0ss.h"
 
 #include "setup_screen.h"
@@ -38,7 +38,7 @@ static void draw_line_of_text(dgx_screen_t *screen, int y, int height, const cha
 {
     dgx_font_t *font = font0ss();
     int         left, top, right, bottom;
-    uint16_t    white = dgx_rgb_to_16(255, 255, 255);
+    uint32_t    white = dgx_screen_rgb(screen, 255, 255, 255);
     if (!text || !dgx_hw_text_box(font, text, &left, &top, &right, &bottom)) {
         dgx_fill_rectangle(screen, 0, y, screen->width, height, white);
         return;
@@ -48,9 +48,20 @@ static void draw_line_of_text(dgx_screen_t *screen, int y, int height, const cha
     float scale = by_width < by_height ? by_width : by_height;
     int   pen = (int)lroundf(scale * TEXT_PEN_CELLS);
     if (pen < TEXT_PEN_LEAST) pen = TEXT_PEN_LEAST;
-    /* the line of the font stands in the strip, whatever letters the text has */
+    /* black on the white, by a hard pen straight on the display */
+    dgx_hw_context_t hw = {
+        .scr = screen,
+        .font = font,
+        .scale_x = scale,
+        .width = pen,
+        .color = dgx_screen_rgb(screen, 0, 0, 0),
+        .joined = true,
+    };
+    /* the line of the font stands in the strip, whatever letters the text has; across, the pixels the pen paints are in the middle */
     int base = (int)lroundf((height - font->hw->symbol_size_y * scale) / 2 + font->hw->base_line * scale);
-    int x = (int)lroundf((screen->width - (right - left + 1) * scale) / 2 - left * scale);
+    int painted_left, painted_width;
+    if (!dgx_hw_bounds(&hw, text, &painted_left, NULL, &painted_width, NULL)) return;
+    int x = (screen->width - painted_width) / 2 - painted_left;
     /*
      * A pen has a soft edge where it writes with ink: the strip is a screen of
      * 8 bits, the amount of ink in a pixel, and goes to the display through a
@@ -58,14 +69,18 @@ static void draw_line_of_text(dgx_screen_t *screen, int y, int height, const cha
      */
     dgx_screen_t *strip = dgx_vscreen_init(screen->width, height, 8, DgxScreenRGB);
     if (!strip) {
-        /* no memory for it: the same line by a hard pen, straight on the display */
+        /* no memory for it: the same line by the hard pen */
         dgx_fill_rectangle(screen, 0, y, screen->width, height, white);
-        dgx_hw_draw_text(screen, x, y + base, font, text, scale, pen, 0, true);
+        dgx_hw_draw(&hw, x, y + base, text);
         return;
     }
     static uint16_t lut[256];
-    for (int i = 0; i < 256; ++i) lut[i] = (uint16_t)dgx_rgb_to_16(255 - i, 255 - i, 255 - i);
-    dgx_hw_draw_text(strip, x, base, font, text, scale, DGX_PEN_SOFT | pen, 255, true);
+    dgx_lut_gradient(lut, 0, 256, 0xffffff, 0x000000);
+    dgx_hw_context_t soft = hw;
+    soft.scr = strip;
+    soft.width = DGX_PEN_SOFT | pen;
+    soft.color = 255;
+    dgx_hw_draw(&soft, x, base, text);
     dgx_vscreen8_to_screen16(screen, 0, y, strip, lut, 0);
     dgx_screen_destroy(&strip);
 }
@@ -73,16 +88,16 @@ static void draw_line_of_text(dgx_screen_t *screen, int y, int height, const cha
 void setup_screen_state(dgx_screen_t *screen, const char *state)
 {
     /* the strip and its text are one picture: a display that shows a batch whole shows them together */
-    dgx_screen_progress_up(screen);
+    dgx_screen_batch_begin(screen);
     draw_line_of_text(screen, screen->height - state_strip(screen), state_strip(screen), state);
-    dgx_screen_progress_down(screen);
+    dgx_screen_batch_end(screen);
 }
 
 void setup_screen_draw(dgx_screen_t *screen, const char *title, const char *code, const char *state)
 {
     /* one batch: the modules of the code are hundreds of rectangles, and a batch of its own each would take a frame each */
-    dgx_screen_progress_up(screen);
-    dgx_fill_rectangle(screen, 0, 0, screen->width, screen->height, dgx_rgb_to_16(255, 255, 255));
+    dgx_screen_batch_begin(screen);
+    dgx_fill_rectangle(screen, 0, 0, screen->width, screen->height, dgx_screen_rgb(screen, 255, 255, 255));
     draw_line_of_text(screen, 0, title_strip(screen), title);
     setup_screen_state(screen, state);
     if (code) {
@@ -110,5 +125,5 @@ void setup_screen_draw(dgx_screen_t *screen, const char *title, const char *code
         free(work);
         free(modules);
     }
-    dgx_screen_progress_down(screen);
+    dgx_screen_batch_end(screen);
 }

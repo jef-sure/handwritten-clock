@@ -11,8 +11,10 @@
 #include "freertos/task.h"
 
 #include "dgx_draw.h"
+#include "dgx_ease.h"
 #include "dgx_hw_font.h"
-#include "drivers/vscreen.h"
+#include "dgx_lut.h"
+#include "dgx_vscreen.h"
 #include "fonts/font0ss.h"
 
 #include "clock_face.h"
@@ -68,9 +70,9 @@ typedef struct {
 typedef struct {
     dgx_screen_t     *band;
     SemaphoreHandle_t hold;   /* of the band: taken to draw into it */
+    dgx_hw_context_t  hw;     /* how its digits are written: into the band, at their size, by the pen */
     int           x, y;   /* of the band on the screen */
     int           base_y; /* the base line of the digits in the band */
-    float         scale_x, scale_y; /* pixels in a cell of the font across and down */
     int           pen;
     int           number;
     cell_t        cells[6];
@@ -81,21 +83,13 @@ typedef struct {
 static clock_face_config_t cfg;
 static dgx_font_t         *font;
 static uint16_t            lut[256];
-static uint16_t            lut_ink; /* the ink the table is made for */
+static uint32_t            lut_ink; /* the ink the table is made for */
 static float               night_told = -1; /* what on_night was told last; -1: nothing yet */
 static portMUX_TYPE        sun_lock = portMUX_INITIALIZER_UNLOCKED;
 static time_t              sun_rise, sun_set; /* 0: not known */
 static group_t             big;   /* hours and minutes, and seconds when they are in the line */
 static group_t             small; /* seconds, in the corner above the minutes */
 static int                 left[10], right[10], top, tall, widest; /* the boxes of the digits, in cells of the font */
-
-static float progress(int64_t start_us, int64_t now_us, int64_t duration_us)
-{
-    if (now_us <= start_us) return 0;
-    if (now_us - start_us >= duration_us) return 1;
-    float t = (float)(now_us - start_us) / (float)duration_us;
-    return t * t * (3 - 2 * t);
-}
 
 /* A band for so many digits, each in a cell pitch wide; its place on the screen is set by the caller. */
 static bool group_make(group_t *group, int number, float pitch, float colon, float scale_x, float scale_y, int pen)
@@ -107,9 +101,16 @@ static bool group_make(group_t *group, int number, float pitch, float colon, flo
     group->hold = display_hold_create();
     if (!group->hold) return false;
     /* a batch that is never closed: the band keeps count of where it has been drawn into */
-    dgx_screen_progress_up(group->band);
-    group->scale_x = scale_x;
-    group->scale_y = scale_y;
+    dgx_screen_batch_begin(group->band);
+    group->hw = (dgx_hw_context_t){
+        .scr = group->band,
+        .font = font,
+        .scale_x = scale_x,
+        .scale_y = scale_y,
+        .width = DGX_PEN_SOFT | pen,
+        .color = INK,
+        .pace = dgx_hw_pace(font, BEND_EFFORT),
+    };
     group->pen = pen;
     group->number = number;
     group->base_y = (int)lroundf((height - tall * scale_y) / 2 - top * scale_y);
@@ -223,13 +224,12 @@ static bool group_frame(group_t *group, int64_t start_us, int64_t duration_us, i
     dgx_screen_t *band = group->band;
     display_take(group->hold);
     int64_t now_us = esp_timer_get_time();
-    float   t = progress(start_us, now_us, duration_us);
+    float   t = dgx_morph_ease(DGX_MORPH_SMOOTHSTEP, dgx_morph_progress(start_us, now_us, duration_us));
     for (int i = 0; i < group->number; ++i) {
         const cell_t *cell = &group->cells[i];
         if (!cell->moving || !cell->morph || !cell->morph->length) continue;
         dgx_fill_rectangle(band, cell->x, 0, cell->w, band->height, 0);
-        dgx_hw_morph_draw_xy(cell->morph->letters[0], t, band, cell->x, group->base_y, group->scale_x, group->scale_y, DGX_PEN_SOFT | group->pen,
-                             INK);
+        dgx_hw_morph_draw_with(cell->morph->letters[0], t, &group->hw, cell->x, group->base_y);
     }
     display_show_changed(group->hold, band, group->x, group->y, lut);
     if (drawn_us) *drawn_us += esp_timer_get_time() - now_us;
@@ -244,14 +244,9 @@ static void group_show(group_t *group)
 }
 
 /* paper is color 0 of the band and ink is color 255 */
-static void make_lut(uint16_t ink)
+static void make_lut(uint32_t ink)
 {
-    for (int i = 0; i < 256; ++i) {
-        int r = ((cfg.paper >> 11) & 31) + (((ink >> 11) & 31) - ((cfg.paper >> 11) & 31)) * i / 255;
-        int g = ((cfg.paper >> 5) & 63) + (((ink >> 5) & 63) - ((cfg.paper >> 5) & 63)) * i / 255;
-        int b = (cfg.paper & 31) + ((ink & 31) - (cfg.paper & 31)) * i / 255;
-        lut[i] = (uint16_t)(r << 11 | g << 5 | b);
-    }
+    dgx_lut_gradient(lut, 0, 256, cfg.paper, ink);
     lut_ink = ink;
 }
 
@@ -267,13 +262,15 @@ static float night_at(time_t now)
     return now >= rise && now < set ? 0 : 1;
 }
 
-/* The ink of the time for so much of the night. */
-static uint16_t ink_of(float night)
+/* The ink of the time for so much of the night, 0xRRGGBB. */
+static uint32_t ink_of(float night)
 {
-    int r = (int)lroundf(((cfg.ink >> 11) & 31) * (1 - night) + ((cfg.ink_night >> 11) & 31) * night);
-    int g = (int)lroundf(((cfg.ink >> 5) & 63) * (1 - night) + ((cfg.ink_night >> 5) & 63) * night);
-    int b = (int)lroundf((cfg.ink & 31) * (1 - night) + (cfg.ink_night & 31) * night);
-    return (uint16_t)(r << 11 | g << 5 | b);
+    uint32_t ink = 0;
+    for (int shift = 0; shift < 24; shift += 8) {
+        float part = ((cfg.ink >> shift) & 0xff) * (1 - night) + ((cfg.ink_night >> shift) & 0xff) * night;
+        ink |= (uint32_t)lroundf(part) << shift;
+    }
+    return ink;
 }
 
 void clock_face_set_sun(time_t sunrise, time_t sunset)
@@ -288,7 +285,6 @@ void clock_face_set_sun(time_t sunrise, time_t sunset)
 static void group_write(group_t *group)
 {
     dgx_screen_t *band = group->band;
-    dgx_hw_pace_t pace = dgx_hw_pace(font, BEND_EFFORT);
     int64_t       pace_us = 0; /* of the pictures the display is given, see display_pace() */
     /* the band is held from here to the end, but while what is written so far is shown */
     display_take(group->hold);
@@ -296,16 +292,16 @@ static void group_write(group_t *group)
     for (int i = 0; i < group->number; ++i) {
         cell_t *cell = &group->cells[i];
         if (i && i % 2 == 0 && group->colon_r) {
-            dgx_solid_circle(band, group->colon_x[i / 2 - 1], group->colon_y[0], group->colon_r, INK);
-            dgx_solid_circle(band, group->colon_x[i / 2 - 1], group->colon_y[1], group->colon_r, INK);
+            /* the dots have the soft edge of the pen */
+            dgx_fill_circle(band, group->colon_x[i / 2 - 1], group->colon_y[0], DGX_PEN_SOFT | group->colon_r, INK);
+            dgx_fill_circle(band, group->colon_x[i / 2 - 1], group->colon_y[1], DGX_PEN_SOFT | group->colon_r, INK);
         }
         /* what is written is then drawn as the end of a morph */
         cell->moving = false;
         if (cell->shown < 0) continue;
         char             text[2] = {(char)('0' + cell->shown), 0};
         dgx_hw_writing_t writing;
-        dgx_hw_writing_begin_xy(&writing, band, cell->x + (int)lroundf(group->shift[cell->shown] * group->scale_x), group->base_y, font, text,
-                                group->scale_x, group->scale_y, DGX_PEN_SOFT | group->pen, INK, false, &pace);
+        dgx_hw_writing_begin_with(&writing, &group->hw, cell->x + (int)lroundf(group->shift[cell->shown] * group->hw.scale_x), group->base_y, text);
         int64_t start_us = esp_timer_get_time();
         bool    finished;
         do {
@@ -372,7 +368,7 @@ static void clock_face_task(void *arg)
                 night_told = night;
                 cfg.on_night(night);
             }
-            uint16_t ink = ink_of(night);
+            uint32_t ink = ink_of(night);
             if (ink != lut_ink) {
                 /* the table belongs to both bands: it changes when neither is on its way */
                 display_take(big.hold);
@@ -473,10 +469,10 @@ bool clock_face_start(const clock_face_config_t *config)
         return false;
     }
     make_lut(cfg.ink);
-    ESP_LOGI(TAG, "Place %dx%d: %.3f x %.3f pixels a cell, pen %d, band %dx%d at %d,%d", cfg.width, cfg.height, big.scale_x, big.scale_y, big.pen,
+    ESP_LOGI(TAG, "Place %dx%d: %.3f x %.3f pixels a cell, pen %d, band %dx%d at %d,%d", cfg.width, cfg.height, big.hw.scale_x, big.hw.scale_y, big.pen,
              big.band->width, big.band->height, big.x, big.y);
     if (cfg.seconds == CLOCK_SECONDS_SMALL) {
-        ESP_LOGI(TAG, "Seconds: %.3f x %.3f pixels a cell, pen %d, band %dx%d at %d,%d", small.scale_x, small.scale_y, small.pen, small.band->width,
+        ESP_LOGI(TAG, "Seconds: %.3f x %.3f pixels a cell, pen %d, band %dx%d at %d,%d", small.hw.scale_x, small.hw.scale_y, small.pen, small.band->width,
                  small.band->height, small.x, small.y);
     }
     return xTaskCreate(clock_face_task, "clock_face", 4096, NULL, tskIDLE_PRIORITY + 2, NULL) == pdPASS;

@@ -14,13 +14,4 @@ config CLOCK_FORECAST
         touch panel of the board and PSRAM, where the frames of the time
         behind the symbol are kept: the CYD has the panel, not the PSRAM.
 
-config CLOCK_CP_OTA_FORCE
-    bool "Push the firmware of the radio beside even when it runs the same esp_hosted"
-    depends on IDF_TARGET_ESP32P4
-    help
-        The clock sends the firmware of the ESP32-C6 to it only when the C6
-        runs another esp_hosted than the clock itself. With this on, it is
-        sent every boot, to put a firmware of the same version back, for
-        example one that the board has lost a feature from. Off by default.
-
 endmenu

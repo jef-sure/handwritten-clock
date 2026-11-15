@@ -11,7 +11,8 @@
 #include "dgx_draw.h"
 #include "dgx_font.h"
 #include "dgx_hw_font.h"
-#include "drivers/vscreen.h"
+#include "dgx_lut.h"
+#include "dgx_vscreen.h"
 #include "fonts/font0ss.h"
 
 #include "city_face.h"
@@ -36,7 +37,7 @@ static dgx_font_t        *font;
 static dgx_screen_t      *band;
 static SemaphoreHandle_t  hold; /* of the band: taken to draw into it */
 static uint16_t           lut[256];
-static uint16_t           lut_ink;           /* the ink the table is made for */
+static uint32_t           lut_ink;           /* the ink the table is made for */
 static bool               lut_made;
 static float              night_wanted;      /* 0: day .. 1: night, under the lock */
 static TaskHandle_t       task;
@@ -73,7 +74,7 @@ static void to_letters_of_font(char *name, size_t size)
     size_t length = 0, idx = 0;
     while (name[idx]) {
         size_t      start = idx;
-        uint32_t    cp = decodeUTF8next(name, &idx);
+        uint32_t    cp = dgx_utf8_next(name, &idx);
         const char *as = NULL;
         size_t      bytes = idx - start;
         bool        kept = cp < 0x80 || (cp >= 0x400 && cp <= 0x45F) || (cp < 0x100 && strchr("\xC4\xD6\xDC\xE4\xF6\xFC\xDF", (int)cp));
@@ -94,14 +95,9 @@ static void to_letters_of_font(char *name, size_t size)
 }
 
 /* paper is color 0 of the band and ink is color 255 */
-static void make_lut(uint16_t ink)
+static void make_lut(uint32_t ink)
 {
-    for (int i = 0; i < 256; ++i) {
-        int r = ((cfg.paper >> 11) & 31) + (((ink >> 11) & 31) - ((cfg.paper >> 11) & 31)) * i / 255;
-        int g = ((cfg.paper >> 5) & 63) + (((ink >> 5) & 63) - ((cfg.paper >> 5) & 63)) * i / 255;
-        int b = (cfg.paper & 31) + ((ink & 31) - (cfg.paper & 31)) * i / 255;
-        lut[i] = (uint16_t)(r << 11 | g << 5 | b);
-    }
+    dgx_lut_gradient(lut, 0, 256, cfg.paper, ink);
     lut_ink = ink;
     lut_made = true;
 }
@@ -117,10 +113,11 @@ static bool recolor(void)
     portENTER_CRITICAL(&lock);
     float night = night_wanted;
     portEXIT_CRITICAL(&lock);
-    int      r = (int)lroundf(((cfg.ink >> 11) & 31) * (1 - night) + ((cfg.ink_night >> 11) & 31) * night);
-    int      g = (int)lroundf(((cfg.ink >> 5) & 63) * (1 - night) + ((cfg.ink_night >> 5) & 63) * night);
-    int      b = (int)lroundf((cfg.ink & 31) * (1 - night) + (cfg.ink_night & 31) * night);
-    uint16_t ink = (uint16_t)(r << 11 | g << 5 | b);
+    uint32_t ink = 0;
+    for (int shift = 0; shift < 24; shift += 8) {
+        float part = ((cfg.ink >> shift) & 0xff) * (1 - night) + ((cfg.ink_night >> shift) & 0xff) * night;
+        ink |= (uint32_t)lroundf(part) << shift;
+    }
     if (lut_made && ink == lut_ink) return false;
     make_lut(ink);
     return true;
@@ -146,14 +143,25 @@ static void write_name(void)
     /* the pen is round: one width between the two scales */
     int pen = (int)lroundf(sqrtf(scale_x * scale_y) * PEN_CELLS);
     if (pen < 1) pen = 1;
-    /* the line of the font stands in the place, whatever letters the name has */
+    dgx_hw_context_t hw = {
+        .scr = band,
+        .font = font,
+        .scale_x = scale_x,
+        .scale_y = scale_y,
+        /* a soft edge: at this size a hard pen of two pixels runs the letters together */
+        .width = DGX_PEN_SOFT | pen,
+        .color = INK,
+        .joined = true,
+        .pace = dgx_hw_pace(font, BEND_EFFORT),
+    };
+    /* the line of the font stands in the place, whatever letters the name has; across, the pixels the pen paints are in the middle */
     int base = (int)lroundf((cfg.height - font->hw->symbol_size_y * scale_y) / 2 + font->hw->base_line * scale_y);
-    int x = (int)lroundf((cfg.width - (right - left + 1) * scale_x) / 2 - left * scale_x);
+    int painted_left, painted_width;
+    if (!dgx_hw_bounds(&hw, written, &painted_left, NULL, &painted_width, NULL)) return;
+    int x = (cfg.width - painted_width) / 2 - painted_left;
 
-    dgx_hw_pace_t    pace = dgx_hw_pace(font, BEND_EFFORT);
     dgx_hw_writing_t writing;
-    /* a soft edge: at this size a hard pen of two pixels runs the letters together */
-    dgx_hw_writing_begin_xy(&writing, band, x, base, font, written, scale_x, scale_y, DGX_PEN_SOFT | pen, INK, true, &pace);
+    dgx_hw_writing_begin_with(&writing, &hw, x, base, written);
     int64_t start_us = esp_timer_get_time(), pace_us = 0;
     bool    finished;
     do {
@@ -234,13 +242,8 @@ bool city_face_start(const city_face_config_t *config)
     hold = display_hold_create();
     if (!hold) return false;
     /* a batch that is never closed: the band keeps count of where it has been drawn into */
-    dgx_screen_progress_up(band);
+    dgx_screen_batch_begin(band);
     /* paper is color 0 of the band and ink is color 255 */
-    for (int i = 0; i < 256; ++i) {
-        int r = ((cfg.paper >> 11) & 31) + (((cfg.ink >> 11) & 31) - ((cfg.paper >> 11) & 31)) * i / 255;
-        int g = ((cfg.paper >> 5) & 63) + (((cfg.ink >> 5) & 63) - ((cfg.paper >> 5) & 63)) * i / 255;
-        int b = (cfg.paper & 31) + ((cfg.ink & 31) - (cfg.paper & 31)) * i / 255;
-        lut[i] = (uint16_t)(r << 11 | g << 5 | b);
-    }
+    dgx_lut_gradient(lut, 0, 256, cfg.paper, cfg.ink);
     return xTaskCreate(city_face_task, "city_face", 4096, NULL, tskIDLE_PRIORITY + 2, &task) == pdPASS;
 }

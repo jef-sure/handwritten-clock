@@ -12,8 +12,8 @@
 typedef struct {
     dgx_screen_t *screen;
     int           x, y, width, height; /* the place of the name on the screen */
-    uint16_t      paper;               /* color of the screen */
-    uint16_t      ink, ink_night;      /* of the name by day and by night */
+    uint32_t      paper;               /* color of the screen, 0xRRGGBB */
+    uint32_t      ink, ink_night;      /* of the name by day and by night, 0xRRGGBB */
 } city_face_config_t;
 
 /* Starts the task that writes; the place stays empty until a name is shown. */

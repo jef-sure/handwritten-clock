@@ -15,14 +15,16 @@
 
 #include "dgx_bits.h"
 #include "dgx_draw.h"
+#include "dgx_ease.h"
 #include "dgx_font.h"
 #include "dgx_fonts.h"
 #include "dgx_hw_font.h"
+#include "dgx_lut.h"
 #include "dgx_matrix_morph.h"
 #include "dgx_morph.h"
 #include "dgx_morph_render.h"
 #include "dgx_morph_sources.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 #include "fonts/font0ss.h"
 #include "sdkconfig.h"
 
@@ -128,6 +130,7 @@ static int           band_x, band_y;
 static int           base_y;
 static float         scale_x, scale_y;
 static int           pen;
+static dgx_hw_context_t hw;               /* how the number is written: into the band, at its size, by the pen */
 static int           digits_top;          /* of the digits, in cells of the font */
 static int           degree_r;            /* of the ring, in pixels */
 static int           unit_x;              /* of the box of "℃" in the band */
@@ -232,19 +235,20 @@ static bool time_layout(void)
     time_map = heap_caps_calloc(1, (size_t)glow_w * glow_h, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     time_glow = dgx_morph_glow_create(glow_w, glow_h, cell, cfg.screen->color_bits);
     if (!time_map || !time_glow || !dgx_morph_glow_set_filter(time_glow, time_keep, NULL)) return false;
-    int16_t top, height;
-    int     width = dgx_font_string_bounds("00:00", time_font, &top, &height);
-    int     x = glow_radius;
-    char    prefix[TIME_GLYPHS + 1] = "00:00";
+    /* a dot of the font is a dot of the symbol: measured in pixels */
+    dgx_font_context_t measure = {.font = time_font, .scale = cell};
+    int                top, height;
+    int                width = dgx_font_bounds(&measure, "00:00", &top, &height);
+    int                x = glow_radius;
+    char               prefix[TIME_GLYPHS + 1] = "00:00";
     for (int i = 0; i < TIME_GLYPHS; ++i) {
         prefix[i] = 0;
-        time_x[i] = x + (i ? dgx_font_string_bounds(prefix, time_font, &top, &height) * cell : 0);
+        time_x[i] = x + dgx_font_bounds(&measure, prefix, NULL, NULL);
         prefix[i] = "00:00"[i];
     }
-    dgx_font_string_bounds("00:00", time_font, &top, &height);
     /* higher than the middle: a third of the room above it, two thirds below */
-    time_base = (glow_h - height * cell) / 3 - top * cell;
-    ESP_LOGI(TAG, "Time behind the symbol: %dx%d dots of %d pixels at %d,%d of the frame", width, height, cell, x, time_base);
+    time_base = (glow_h - height) / 3 - top;
+    ESP_LOGI(TAG, "Time behind the symbol: %dx%d pixels, dots of %d, at %d,%d of the frame", width, height, cell, x, time_base);
     return true;
 }
 
@@ -293,7 +297,7 @@ static bool time_plan(int64_t at)
     bool changes = strcmp(next, time_shown) != 0;
     for (int g = 0; g < TIME_GLYPHS; ++g) {
         uint32_t from = time_shown[0] ? (uint8_t)time_shown[g] : ' ', to = next[0] ? (uint8_t)next[g] : ' ';
-        time_morphs[g] = dgx_font_make_morph_struct(time_font, from, to, time_x[g], time_base, time_x[g], time_base, cell);
+        time_morphs[g] = dgx_font_morph_create(time_font, from, to, time_x[g], time_base, time_x[g], time_base, cell);
     }
     strcpy(time_shown, next);
     return changes;
@@ -302,17 +306,17 @@ static bool time_plan(int64_t at)
 static void time_plan_done(void)
 {
     for (int g = 0; g < TIME_GLYPHS; ++g) {
-        if (time_morphs[g]) dgx_font_make_morph_struct_destroy(&time_morphs[g]);
+        if (time_morphs[g]) dgx_font_morph_destroy(&time_morphs[g]);
     }
 }
 
 /* The color of the time behind the symbol: the one of the clock at this hour, dimmed. */
 static rgb_t time_color(float night)
 {
-    float r = ((cfg.time_ink >> 11) & 31) * (1 - night) + ((cfg.time_ink_night >> 11) & 31) * night;
-    float g = ((cfg.time_ink >> 5) & 63) * (1 - night) + ((cfg.time_ink_night >> 5) & 63) * night;
-    float b = (cfg.time_ink & 31) * (1 - night) + (cfg.time_ink_night & 31) * night;
-    rgb_t c = {(uint8_t)lroundf(r * 255 / 31 * TIME_LIGHT), (uint8_t)lroundf(g * 255 / 63 * TIME_LIGHT), (uint8_t)lroundf(b * 255 / 31 * TIME_LIGHT)};
+    float r = ((cfg.time_ink >> 16) & 0xff) * (1 - night) + ((cfg.time_ink_night >> 16) & 0xff) * night;
+    float g = ((cfg.time_ink >> 8) & 0xff) * (1 - night) + ((cfg.time_ink_night >> 8) & 0xff) * night;
+    float b = (cfg.time_ink & 0xff) * (1 - night) + (cfg.time_ink_night & 0xff) * night;
+    rgb_t c = {(uint8_t)lroundf(r * TIME_LIGHT), (uint8_t)lroundf(g * TIME_LIGHT), (uint8_t)lroundf(b * TIME_LIGHT)};
     return c;
 }
 #endif
@@ -363,9 +367,19 @@ static bool temperature_layout(int x, int width)
     degree_r = (int)lroundf(digit_width * DEGREE_SHARE * scale_x / 2);
     if (degree_r < pen + 1) degree_r = pen + 1;
     band = dgx_vscreen_init(width, cfg.height, 8, DgxScreenRGB);
-    /* a batch that is never closed: the band keeps count of where it has been drawn into */
-    if (band) dgx_screen_progress_up(band);
     if (!band) return false;
+    /* a batch that is never closed: the band keeps count of where it has been drawn into */
+    dgx_screen_batch_begin(band);
+    hw = (dgx_hw_context_t){
+        .scr = band,
+        .font = font,
+        .scale_x = scale_x,
+        .scale_y = scale_y,
+        /* the edge of the pen is soft; with the paper for ink such a pen takes the ink off every pixel it touches */
+        .width = DGX_PEN_SOFT | pen,
+        .color = INK,
+        .pace = dgx_hw_pace(font, BEND_EFFORT),
+    };
     band_x = x;
     band_y = cfg.y;
     base_y = (int)lroundf((cfg.height - tall * scale_y) / 2 - digits_top * scale_y);
@@ -385,8 +399,9 @@ static void draw_ring(void)
 {
     int cx = unit_x + degree_r;
     int cy = base_y + (int)lroundf(digits_top * scale_y) + degree_r;
-    dgx_solid_circle(band, cx, cy, degree_r, INK);
-    if (degree_r > pen) dgx_solid_circle(band, cx, cy, degree_r - pen, 0);
+    /* two circles with the soft edge of the pen: the inner one, of the paper, covers the middle of the outer one */
+    dgx_fill_circle(band, cx, cy, DGX_PEN_SOFT | degree_r, INK);
+    if (degree_r > pen) dgx_fill_circle(band, cx, cy, DGX_PEN_SOFT | (degree_r - pen), 0);
 }
 
 static int c_x(void)
@@ -402,7 +417,7 @@ static void band_present(rgb_t ink, bool whole)
 {
     static uint16_t lut[256];
     ink = lit(ink);
-    for (int i = 0; i < 256; ++i) lut[i] = (uint16_t)dgx_rgb_to_16(ink.r * i / 255, ink.g * i / 255, ink.b * i / 255);
+    dgx_lut_gradient(lut, 0, 256, 0x000000, dgx_rgb_to_24(ink.r, ink.g, ink.b));
     if (whole) {
         display_show(band_hold, band, band_x, band_y, lut);
     } else {
@@ -415,18 +430,16 @@ static void band_present(rgb_t ink, bool whole)
  * as the pen goes. Written with the paper, the pen takes away what it has
  * written before: the same way with the same thickness.
  */
-static void write_in_band(int x, int y, const char *text, float sx, float sy, uint32_t paint, rgb_t ink)
+static void write_in_band(const dgx_hw_context_t *how, int x, int y, const char *text, rgb_t ink)
 {
-    dgx_hw_pace_t    pace = dgx_hw_pace(font, BEND_EFFORT);
     dgx_hw_writing_t writing;
-    /* the edge of the pen is soft; with the paper for paint such a pen takes the ink off every pixel it touches */
-    dgx_hw_writing_begin_xy(&writing, band, x, y, font, text, sx, sy, DGX_PEN_SOFT | pen, paint, false, &pace);
+    dgx_hw_writing_begin_with(&writing, how, x, y, text);
     int64_t start_us = esp_timer_get_time(), pace_us = 0;
     bool    finished;
     do {
         display_pace(&pace_us);
         display_take(band_hold);
-        finished = dgx_hw_writing_draw_to(&writing, (paint ? WRITE_TEMPO : ERASE_TEMPO) * (esp_timer_get_time() - start_us) * 1e-6f);
+        finished = dgx_hw_writing_draw_to(&writing, (how->color ? WRITE_TEMPO : ERASE_TEMPO) * (esp_timer_get_time() - start_us) * 1e-6f);
         band_present(ink, false);
         vTaskDelay(1);
     } while (!finished);
@@ -435,8 +448,10 @@ static void write_in_band(int x, int y, const char *text, float sx, float sy, ui
 /* A symbol of the number in its place, written or taken away. */
 static void write_symbol(int place, char symbol, uint32_t paint, rgb_t ink)
 {
-    char one[2];
-    write_in_band(places[place].x + (int)lroundf(symbol_shift(symbol) * scale_x), base_y, symbol_text(symbol, one), scale_x, scale_y, paint, ink);
+    char             one[2];
+    dgx_hw_context_t how = hw;
+    how.color = paint;
+    write_in_band(&how, places[place].x + (int)lroundf(symbol_shift(symbol) * scale_x), base_y, symbol_text(symbol, one), ink);
 }
 
 static void symbol_frame(const dgx_morph_t *morph, float t, rgb_t ink)
@@ -449,11 +464,11 @@ static void symbol_frame(const dgx_morph_t *morph, float t, rgb_t ink)
     float night = night_wanted;
     portEXIT_CRITICAL(&asked_lock);
     rgb_t clock = time_color(night);
-    for (int i = 0; i < 128; ++i) lut[i] = dgx_rgb_to_16(clock.r * i / 127, clock.g * i / 127, clock.b * i / 127);
-    for (int i = 0; i < 128; ++i) lut[128 + i] = dgx_rgb_to_16(ink.r * i / 127, ink.g * i / 127, ink.b * i / 127);
+    for (int i = 0; i < 128; ++i) lut[i] = dgx_screen_rgb(cfg.screen, clock.r * i / 127, clock.g * i / 127, clock.b * i / 127);
+    for (int i = 0; i < 128; ++i) lut[128 + i] = dgx_screen_rgb(cfg.screen, ink.r * i / 127, ink.g * i / 127, ink.b * i / 127);
     time_draw(t);
 #else
-    for (int i = 0; i < 256; ++i) lut[i] = dgx_rgb_to_16(ink.r * i / 255, ink.g * i / 255, ink.b * i / 255);
+    for (int i = 0; i < 256; ++i) lut[i] = dgx_screen_rgb(cfg.screen, ink.r * i / 255, ink.g * i / 255, ink.b * i / 255);
 #endif
     dgx_morph_glow_set_lut(glow, lut);
     dgx_morph_draw(morph, t, symbol_dx, glow_radius, cell, true, dgx_morph_glow_dot, glow);
@@ -564,7 +579,11 @@ static void turn(const shown_t *next)
         display_take(band_hold);
         draw_ring();
         display_give(band_hold);
-        write_in_band(c_x(), c_y, "C", c_scale_x, c_scale_y, INK, color);
+        /* the C of the font squeezed into its part of the box */
+        dgx_hw_context_t how = hw;
+        how.scale_x = c_scale_x;
+        how.scale_y = c_scale_y;
+        write_in_band(&how, c_x(), c_y, "C", color);
     }
     has_weather = true;
 }

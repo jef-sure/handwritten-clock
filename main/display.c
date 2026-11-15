@@ -11,7 +11,7 @@
 #if CONFIG_DGX_ENABLE_DSI
 #include "bus/dgx_dsi_esp32.h"
 #endif
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 
 #include "boards.h"
 #include "boards_dgx.h"
@@ -62,10 +62,10 @@ static void display_task(void *arg)
          * waits now is taken: those who ask do not stop asking.
          */
         int more = (int)uxQueueMessagesWaiting(queue);
-        dgx_screen_progress_up(display);
+        dgx_screen_batch_begin(display);
         put(&message);
         while (more-- > 0 && xQueueReceive(queue, &message, 0)) put(&message);
-        dgx_screen_progress_down(display);
+        dgx_screen_batch_end(display);
     }
 }
 

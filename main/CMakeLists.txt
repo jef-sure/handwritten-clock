@@ -14,7 +14,7 @@ endif()
 
 idf_component_register(SRCS "main.c" "display.c" "clock_face.c" "city_face.c" "net.c" "settings.c" "tzones.c"
                          "weather.c" "weather_face.c" "status_face.c"
-                         "http_get.c" "location.c" "setup_screen.c" "webserver.c" "touch.c" "cp_ota.c"
+                         "http_get.c" "location.c" "setup_screen.c" "webserver.c" "touch.c"
                          EMBED_FILES ${TOUCH_FW}
                     INCLUDE_DIRS ".")
 

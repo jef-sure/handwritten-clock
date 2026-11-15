@@ -1,13 +1,31 @@
 {
     "version": 3,
-    "vendor": {"jef-sure/boards": {"made by": "board_select.py --again .", "follows": "jc8012p4a1c"}},
+    "vendor": {
+        "jef-sure/boards": {
+            "made by": "board_select.py --again .",
+            "follows": "jc8012p4a1c",
+            "others in default": "51f0a9c5a8ea"
+        }
+    },
     "configurePresets": [
         {
             "name": "default",
             "displayName": "The current board: Guition JC8012P4A1C",
             "generator": "Ninja",
             "binaryDir": "build/jc8012p4a1c",
-            "cacheVariables": {"BOARD": "jc8012p4a1c", "IDF_TARGET": "esp32p4", "SDKCONFIG": "sdkconfig.jc8012p4a1c"}
+            "cacheVariables": {"BOARD": "jc8012p4a1c", "IDF_TARGET": "esp32p4", "SDKCONFIG": "sdkconfig.jc8012p4a1c"},
+            "vendor": {
+                "espressif/vscode-esp-idf": {
+                    "settings": [
+                        {
+                            "type": "tasks",
+                            "value": {
+                                "preFlash": "cmake -E env ESPPORT=${config:idf.port} cmake --build ${config:idf.buildPath} --target board_radio"
+                            }
+                        }
+                    ]
+                }
+            }
         },
         {
             "name": "cyd_s028r",
@@ -21,14 +39,38 @@
             "displayName": "Guition JC1060P470C",
             "generator": "Ninja",
             "binaryDir": "build/jc1060p470c",
-            "cacheVariables": {"BOARD": "jc1060p470c", "IDF_TARGET": "esp32p4", "SDKCONFIG": "sdkconfig.jc1060p470c"}
+            "cacheVariables": {"BOARD": "jc1060p470c", "IDF_TARGET": "esp32p4", "SDKCONFIG": "sdkconfig.jc1060p470c"},
+            "vendor": {
+                "espressif/vscode-esp-idf": {
+                    "settings": [
+                        {
+                            "type": "tasks",
+                            "value": {
+                                "preFlash": "cmake -E env ESPPORT=${config:idf.port} cmake --build ${config:idf.buildPath} --target board_radio"
+                            }
+                        }
+                    ]
+                }
+            }
         },
         {
             "name": "jc8012p4a1c",
             "displayName": "Guition JC8012P4A1C",
             "generator": "Ninja",
             "binaryDir": "build/jc8012p4a1c",
-            "cacheVariables": {"BOARD": "jc8012p4a1c", "IDF_TARGET": "esp32p4", "SDKCONFIG": "sdkconfig.jc8012p4a1c"}
+            "cacheVariables": {"BOARD": "jc8012p4a1c", "IDF_TARGET": "esp32p4", "SDKCONFIG": "sdkconfig.jc8012p4a1c"},
+            "vendor": {
+                "espressif/vscode-esp-idf": {
+                    "settings": [
+                        {
+                            "type": "tasks",
+                            "value": {
+                                "preFlash": "cmake -E env ESPPORT=${config:idf.port} cmake --build ${config:idf.buildPath} --target board_radio"
+                            }
+                        }
+                    ]
+                }
+            }
         }
     ]
 }
