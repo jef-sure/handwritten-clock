@@ -14,13 +14,13 @@ The components are downloaded by the component manager:
 
 | Component | Version | What for |
 |---|---|---|
-| [jef-sure/boards](https://github.com/jef-sure/esp32-component-boards) | 0.1.4 or newer within 0.1 | The display, the touch panel and the button of the board chosen, and the drivers they need |
-| [jef-sure/dgx](https://github.com/jef-sure/esp32-component-dgx) | the latest that boards takes: 0.11 | Everything on the screen: the handwritten font, the pen, morphing, virtual screens |
+| [jef-sure/boards](https://github.com/jef-sure/esp32-component-boards) | 0.2.0 or newer within 0.2 | The display, the touch panel, the button and the radio of the board chosen, and the drivers they need |
+| [jef-sure/dgx](https://github.com/jef-sure/esp32-component-dgx) | 0.11.1 or newer, the latest that boards takes | Everything on the screen: the handwritten font, the pen, morphing, virtual screens |
 | [jef-sure/dgx-di](https://github.com/jef-sure/esp32-component-dgx-di) | 0.1.6 or newer within 0.1 | The gestures on the touch panel |
 | [jef-sure/mjson](https://components.espressif.com/components/jef-sure/mjson/) | 0.0.2 | JSON of the answers of the services |
 | espressif/network_provisioning | 1.x | The setup of Wi-Fi over BLE |
 | espressif/mdns | 1.4 or newer | The name `<host name>.local` |
-| espressif/esp_wifi_remote, espressif/esp_hosted | the latest; 3.0.10 | Wi-Fi and BLE of the ESP32-C6 beside an ESP32-P4; only for the ESP32-P4 |
+| espressif/esp_hosted, espressif/esp_wifi_remote | as jef-sure/boards takes them with the board | Wi-Fi and BLE of the ESP32-C6 beside an ESP32-P4; only for the ESP32-P4 |
 
 dgx is taken at its latest version that jef-sure/boards takes: the clock
 follows it. The QR codes are
@@ -88,9 +88,8 @@ the earlier ones:
 
 | File | What it holds |
 |---|---|
-| `sdkconfig.defaults.<board>` | The chip, the board, its flash and PSRAM; made by `board_select.py` |
+| `sdkconfig.defaults.<board>` | The chip, the board, its flash and PSRAM, and on an ESP32-P4 the SDIO and the Bluetooth of the radio beside; made by `board_select.py` |
 | `sdkconfig.defaults` | What every board has: the partition table, the virtual screens and the morphing of dgx, BLE with NimBLE and security 1 of the setup |
-| `sdkconfig.defaults.esp32p4` | Read by ESP-IDF for the ESP32-P4 by itself: the partition table with the firmware of the radio, BLE through esp_hosted |
 | `sdkconfig.defaults.idf5` | Only under ESP-IDF 5: FreeRTOS and the ring buffer in flash, so that the code of Wi-Fi and BLE fits in the RAM of the ESP32 beside them |
 
 A `-D SDKCONFIG_DEFAULTS=...` on the command line wins over all of them.
@@ -102,7 +101,6 @@ A `-D SDKCONFIG_DEFAULTS=...` on the command line wins over all of them.
 | Option | Default | What it does |
 |---|---|---|
 | `CONFIG_CLOCK_FORECAST` | on where it can be | The forecast for a day, leafed through by swipes on the weather symbol. Needs a touch panel and PSRAM: on the CYD it cannot be turned on. With it the touch panel also opens and closes the page of settings |
-| `CONFIG_CLOCK_CP_OTA_FORCE` | off | Only for the ESP32-P4: send the firmware of the radio beside to it once even when it runs the same esp_hosted, see [Boards](hardware.md#the-radio-beside-the-esp32-p4) |
 
 Two more are constants in the code:
 
@@ -150,14 +148,13 @@ Flashing does not touch NVS: the network and the settings stay. To start as
 a new clock, either "Clear all settings" on the page, or `idf.py erase-flash`
 before flashing, which also forgets what the clock has measured on its board.
 
-The partition tables:
+The partition table, `partitions.csv`, the same on every board:
 
-| Partition | ESP32 (`partitions.csv`) | ESP32-P4 (`partitions-esp32p4.csv`) |
-|---|---|---|
-| `nvs` | 24 KB | 24 KB |
-| `phy_init` | 4 KB | 4 KB |
-| `factory`, the clock | 4032 KB | 4032 KB |
-| `slave_fw`, the firmware of the ESP32-C6 | | 2 MB at 0x400000 |
+| Partition | Size |
+|---|---|
+| `nvs` | 24 KB |
+| `phy_init` | 4 KB |
+| `factory`, the clock | 4032 KB |
 
 One application and no OTA: the clock is updated over the cable.
 

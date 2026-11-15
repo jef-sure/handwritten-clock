@@ -63,32 +63,18 @@ The file is in `.gitignore`.
 
 ## The radio beside the ESP32-P4
 
-The clock talks to the ESP32-C6 through esp_hosted, and both sides must run
-the same major version of it: with the factory firmware of the C6, esp_hosted
-2.3.2, the setup of the network over BLE did not start until I updated the C6
-to 3.0.9. The clock takes esp_hosted 3.0.10, the version the radio of these
-boards runs.
+The clock talks to the ESP32-C6 through esp_hosted, and both sides should run
+the same version of it: with the factory firmware of the C6, esp_hosted 2.3.2,
+the setup of the network over BLE did not start until I updated the C6.
 
-The clock can update the C6 itself. The partition table of the ESP32-P4,
-`partitions-esp32p4.csv`, has one more partition than that of the ESP32,
-`slave_fw`, 2 MB at 0x400000, for a firmware of the C6. At every start the
-clock looks there: when the partition holds an image of a firmware and the C6
-runs another version of esp_hosted than the clock, the image is sent to the
-C6 over the same SDIO, in pieces of 1400 bytes, and the C6 is told to boot it.
-The clock waits 2 seconds, for the C6 to boot the new firmware and prove it,
-and restarts. When the versions are the same, nothing is sent.
-
-The build does not fill that partition: the firmware of esp_hosted for the
-ESP32-C6, `network_adapter.bin`, built from the example `slave` of esp_hosted
-for the target `esp32c6`, is written into it by hand, for example with
-esptool:
-
-    esptool --chip esp32p4 -p /dev/ttyACM0 write-flash 0x400000 network_adapter.bin
-
-The option "Push the firmware of the radio beside even when it runs the same
-esp_hosted" (`CONFIG_CLOCK_CP_OTA_FORCE`) sends it once even then, to put a
-firmware of the same version back; a mark in NVS keeps it from being sent at
-every start.
+jef-sure/boards brings esp_hosted with the board and keeps the C6 at the
+version the build took. A step of `idf.py flash`, and of the Flash of the
+ESP-IDF extension of VS Code, asks the C6 its version over USB and, when it
+differs, sends it the firmware built from the same esp_hosted; nothing of it
+is kept in the flash of the board. At start the clock waits for the C6 with
+`board_radio_start()`, which says in the log when the C6 runs another version.
+See [the radio](https://github.com/jef-sure/esp32-component-boards/blob/main/docs/en/radio.md)
+of jef-sure/boards.
 
 ## Another board
 

@@ -2,7 +2,7 @@
 
 The screen has three rows: the time at the top, the weather under it, the name
 of the place at the bottom. The row above the time, beside the seconds, holds
-the signs of what the clock still waits for after it is turned on. Everything
+the signs of the stages of the start after it is turned on. Everything
 on it is written by a pen, flows from one shape into another or both: nothing
 is switched from one picture to the next.
 
@@ -17,7 +17,9 @@ and the temperature at the right edge. Another screen has the same shares of
 its size: on the 7-inch board, 1024x600, the time is 300 pixels high, on the
 10.1-inch one, 1280x800, 400. With the forecast (see [below](#the-forecast))
 the place of the symbol starts at the left edge and is 110/320 of the width:
-the time of a moment of the forecast stands there beside the symbol.
+the time the weather is for stands there beside the symbol.
+
+![The clock on the 7-inch board: the time, the weather with its time at the left of the symbol, the name of the place](../../clock-7inch.jpg "The clock on the 7-inch board")
 
 The sizes of the digits and of the letters, and the thickness of the pen, are
 computed from the place at the start; nothing on the screen has a size in
@@ -109,23 +111,25 @@ The name is the one given on the page of settings; without it, the name the
 service has found for the place. The name kept from the last time is written
 at once at the start, before the network says anything.
 
-## The signs of waiting
+## The signs of the start
 
-After it is turned on, the clock shows in the row above the time what it
-still waits for, each sign in a place of its own:
+After it is turned on, the clock goes through three stages of the start: it
+connects to the network, gets the time from it and the first weather. While a
+stage is not passed, its sign stands in the row above the time, each sign in a
+place of its own:
 
 - the sign of Wi-Fi, a dot with arcs over it, coming arc after arc, while
   the network is being connected;
 - "Z" while the time is asked from the network;
 - "W" while the weather is.
 
-"Z" and "W" are asked for when the network is there; until then they are not
-shown. The pen writes the letter, it stands a moment, the pen takes it away
-and writes it again. A sign goes away when what it waits for has come for
-the first time, and when all of them have gone the row is empty: everything
-works as it is meant to. Without a key of the weather or a place nothing
-waits for the weather, and "W" is not shown. The signs do not come back
-until the next start: a network lost later is not shown.
+The time and the weather are asked for when the network is there; until then
+their signs are not shown. The pen writes the letter, it stands a moment, the
+pen takes it away and writes it again. A sign goes away when its stage is
+passed, and when all of them have gone the row is empty: everything works as
+it is meant to. Without a key of the weather or a place the weather is not
+asked for, and "W" is not shown. The signs do not come back until the next
+start: a network lost later is not shown.
 
 ## Day and night
 
@@ -136,7 +140,7 @@ learns from the answer about the weather, and until then the time has its
 color of the day.
 
 What else is on the screen goes into the night with the time. The name of the
-place is light blue by day and copper by night, the signs of waiting are of
+place is light blue by day and copper by night, the signs of the start are of
 the color of the time. The weather keeps its color, which tells the
 temperature: by night it becomes less bright, down to 60 % of the day, all
 three parts of the color by one share, so the hue stays. The brightness of
@@ -158,9 +162,10 @@ firmware, which the one who builds makes, see [Boards](hardware.md#the-touch-pan
 
 A moment shows its symbol and its temperature as the weather of now does, and
 they flow into one another the same way. The time the moment is for, "HH:MM",
-stands at the left of the symbol, in dots as large as the dots of the
-symbol, from the CasusDotView font of dgx, in the color of the clock and dim:
-it can be read, but the symbol matters more. Its dots fly from one time to
+stands at the left of the symbol; the weather of now has there the time
+OpenWeatherMap made it for, a few minutes ago as a rule. The time is in dots
+as large as the dots of the symbol, from the CasusDotView font of dgx, in the
+color of the clock and dim: it can be read, but the symbol matters more. Its dots fly from one time to
 the next with the dots of the symbol. A moment that has already gone is
 passed over. While the forecast is leafed through, a weather of now that
 comes meanwhile waits until it is back.
@@ -181,3 +186,12 @@ Where the forecast is on, the touch panel does two things more:
 
 The BOOT button of these boards hides behind the back cover. See
 [Setting it up](setup.md#the-page-of-settings).
+
+A swipe from an edge starts no farther than 9 mm from the edge of the screen
+and goes 15 mm away from it. A swipe on the weather symbol is 15 mm as well,
+and starts on the symbol. A double tap is two taps shorter than 0.3 s, the
+second let go no later than 0.4 s after the first. The distances are counted
+in millimetres of the screen, not in pixels, so a gesture is as long on the
+7-inch board as on the 10.1-inch one. The page of settings listens to the
+touch panel only once its address is on the screen: while the clock connects
+to the network, a swipe does nothing.

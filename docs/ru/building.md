@@ -13,13 +13,13 @@
 
 | Компонент | Версия | Для чего |
 |---|---|---|
-| [jef-sure/boards](https://github.com/jef-sure/esp32-component-boards) | 0.1.4 или новее в пределах 0.1 | Дисплей, тач-панель и кнопка выбранной платы и нужные им драйверы |
-| [jef-sure/dgx](https://github.com/jef-sure/esp32-component-dgx) | самая свежая из тех, что берёт boards: 0.11 | Всё на экране: рукописный шрифт, перо, морфинг, виртуальные экраны |
+| [jef-sure/boards](https://github.com/jef-sure/esp32-component-boards) | 0.2.0 или новее в пределах 0.2 | Дисплей, тач-панель, кнопка и радио выбранной платы и нужные им драйверы |
+| [jef-sure/dgx](https://github.com/jef-sure/esp32-component-dgx) | 0.11.1 или новее, самая свежая из тех, что берёт boards | Всё на экране: рукописный шрифт, перо, морфинг, виртуальные экраны |
 | [jef-sure/dgx-di](https://github.com/jef-sure/esp32-component-dgx-di) | 0.1.6 или новее в пределах 0.1 | Жесты на тач-панели |
 | [jef-sure/mjson](https://components.espressif.com/components/jef-sure/mjson/) | 0.0.2 | JSON ответов сервисов |
 | espressif/network_provisioning | 1.x | Настройка Wi-Fi по BLE |
 | espressif/mdns | 1.4 или новее | Имя `<имя в сети>.local` |
-| espressif/esp_wifi_remote, espressif/esp_hosted | самая свежая; 3.0.10 | Wi-Fi и BLE в ESP32-C6 рядом с ESP32-P4; только для ESP32-P4 |
+| espressif/esp_hosted, espressif/esp_wifi_remote | как их берёт jef-sure/boards вместе с платой | Wi-Fi и BLE в ESP32-C6 рядом с ESP32-P4; только для ESP32-P4 |
 
 dgx берётся самой свежей версии из тех, что берёт jef-sure/boards: часы идут
 за ней. QR-коды делает
@@ -83,9 +83,8 @@ Code или menuconfig, относится только к этой плате �
 
 | Файл | Что в нём |
 |---|---|
-| `sdkconfig.defaults.<плата>` | Чип, плата, её flash и PSRAM; делает `board_select.py` |
+| `sdkconfig.defaults.<плата>` | Чип, плата, её flash и PSRAM, а у ESP32-P4 ещё SDIO и Bluetooth радио рядом; делает `board_select.py` |
 | `sdkconfig.defaults` | Общее для всех плат: таблица разделов, виртуальные экраны и морфинг dgx, BLE на NimBLE и security 1 для настройки |
-| `sdkconfig.defaults.esp32p4` | Для ESP32-P4 его читает сам ESP-IDF: таблица разделов с прошивкой радио, BLE через esp_hosted |
 | `sdkconfig.defaults.idf5` | Только под ESP-IDF 5: FreeRTOS и кольцевой буфер во flash, чтобы код Wi-Fi и BLE поместился в RAM ESP32 рядом с ними |
 
 `-D SDKCONFIG_DEFAULTS=...` в командной строке главнее их всех.
@@ -97,7 +96,6 @@ Code или menuconfig, относится только к этой плате �
 | Опция | По умолчанию | Что делает |
 |---|---|---|
 | `CONFIG_CLOCK_FORECAST` | включена, где возможно | Прогноз на сутки, который листается свайпами по значку погоды. Нужны тач-панель и PSRAM: на CYD её не включить. С ней тач-панель ещё и открывает и закрывает страницу настроек |
-| `CONFIG_CLOCK_CP_OTA_FORCE` | выключена | Только для ESP32-P4: отправить прошивку радио рядом один раз, даже если в нём та же версия esp_hosted, см. [Платы](hardware.md#радио-рядом-с-esp32-p4) |
 
 Ещё две — константы в коде:
 
@@ -143,14 +141,13 @@ POSIX из последней строки файла пояса: `CET-1CEST,M3.
 часы — либо «Clear all settings» на странице, либо `idf.py erase-flash` перед
 прошивкой, который забывает и то, что часы измерили на своей плате.
 
-Таблицы разделов:
+Таблица разделов, `partitions.csv`, одна на все платы:
 
-| Раздел | ESP32 (`partitions.csv`) | ESP32-P4 (`partitions-esp32p4.csv`) |
-|---|---|---|
-| `nvs` | 24 КБ | 24 КБ |
-| `phy_init` | 4 КБ | 4 КБ |
-| `factory`, сами часы | 4032 КБ | 4032 КБ |
-| `slave_fw`, прошивка ESP32-C6 | | 2 МБ по адресу 0x400000 |
+| Раздел | Размер |
+|---|---|
+| `nvs` | 24 КБ |
+| `phy_init` | 4 КБ |
+| `factory`, сами часы | 4032 КБ |
 
 Одно приложение и никакого OTA: часы обновляются по кабелю.
 

@@ -25,7 +25,7 @@ on Hackaday.io.
 # Documentation
 
   1. [What is on the screen](docs/en/screen.md): the time, the weather, the
-     name of the place, the signs of waiting, day and night, the forecast;
+     name of the place, the signs of the start, day and night, the forecast;
   2. [Setting it up](docs/en/setup.md): the network from a phone, the page of
      settings, what the clock keeps;
   3. [Boards](docs/en/hardware.md): the three boards, the touch panel of the
@@ -53,10 +53,9 @@ the name of the city at the bottom.
   5. The color of the temperature and of the weather symbol depends on the
      temperature: 23 degrees Celsius are taken as the "comfortable" level,
      below it the color goes to blue, above it to red;
-  6. After the start three signs in the top line show what the clock is still
-     waiting for: the WiFi sign for the connection, "Z" for the time from the
-     network, "W" for the weather. Once it has got what it waited for, a sign
-     leaves;
+  6. After the start three signs in the top line show its stages: the WiFi
+     sign for the connection to the network, "Z" for the time from the
+     network, "W" for the weather. When its stage is passed, a sign leaves;
   7. On a board with a touch panel and PSRAM a swipe on the weather symbol
      leafs through the forecast for a day, in steps of 3 hours; the time of
      each moment stands beside the symbol.
@@ -154,9 +153,9 @@ The file of the 7-inch board is for a chip of revision 1.3, the one of the
 start on one of revision 3 or later, nor the other way round. A board with a
 chip of another revision is named with `--revision`, for example
 `board_select.py jc8012p4a1c --revision 1.3 .`. The firmware of the ESP32-C6
-of the board must be of the same major version of esp_hosted as the clock
-has: with the factory 2.3.2 the setup of the network over BLE did not start
-until I updated it to 3.0.9.
+of the board is brought to the esp_hosted of the build when the clock is
+flashed: with the factory 2.3.2 the setup of the network over BLE did not
+start.
 
 The list of time zones is made during the build from the tz database of the
 machine that builds: the script `misc/generate_tzones.py` takes it from

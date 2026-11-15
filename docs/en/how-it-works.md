@@ -16,7 +16,7 @@ and talks to the network.
 | `clock_face.c` | The time: digits that flow, the small seconds, the color of the day and of the night |
 | `weather_face.c` | The weather symbol of dots, the temperature, the forecast leafed through |
 | `city_face.c` | The name of the place, written by a pen |
-| `status_face.c` | The signs of what the clock waits for after the start |
+| `status_face.c` | The signs of the stages of the start |
 | `setup_screen.c` | The screen of a setup: a title, a QR code, a line of state |
 | `touch.c` | The gestures on the touch panel, with the forecast only |
 | `net.c` | Wi-Fi, the setup of Wi-Fi over BLE, the time from NTP, the name in the network |
@@ -26,7 +26,6 @@ and talks to the network.
 | `weather.c` | The weather and the forecast from OpenWeatherMap, the table of conditions, the color of a temperature |
 | `tzones.c` | The table of time zones and the search of a zone by a place |
 | `http_get.c` | A GET over HTTPS into a buffer |
-| `cp_ota.c` | The firmware of the radio beside an ESP32-P4 |
 | `misc/index.html` | The page of settings as it is served |
 | `misc/split_to_template.py` | Cuts the page into pieces during the build |
 | `misc/generate_tzones.py` | Makes the table of time zones during the build |
@@ -39,17 +38,18 @@ and talks to the network.
 2. NVS, the settings, and, on a display on MIPI-DSI, the numbers of the bus
    measured on this board.
 3. The time zone kept, UTC without one, and the time the firmware was built.
-4. Wi-Fi without a connection. A radio that does not answer is no reason to
-   stop: the clock then goes from the time it has, with no setup and no
-   weather. On an ESP32-P4 the firmware of the radio beside is updated here
-   when it has to be, see [Boards](hardware.md#the-radio-beside-the-esp32-p4).
+4. Wi-Fi without a connection. On an ESP32-P4 the radio beside, the
+   ESP32-C6, is waited for first, see
+   [Boards](hardware.md#the-radio-beside-the-esp32-p4). A radio that does not
+   answer is no reason to stop: the clock then goes from the time it has, with
+   no setup and no weather.
 5. The kind of this boot. The page of settings and the setup of Wi-Fi end
    with a restart, see [Setting it up](setup.md#three-kinds-of-boot); the
    clock goes on.
 6. Wi-Fi connects. From here on the display has a task of its own, and
    nobody else sends anything to it.
 7. The faces, each with its task: the name of the place, written at once
-   with the name kept; the time; the signs of waiting; the weather, and the
+   with the name kept; the time; the signs of the start; the weather, and the
    task that asks for it; the touch panel, with the forecast.
 8. The task of the button.
 
@@ -66,7 +66,7 @@ much of the night it is.
 | clock_face | idle + 2 | 4 KB | The time |
 | weather_face | idle + 2 | 4 KB | The symbol and the temperature |
 | city_face | idle + 2 | 4 KB | The name of the place |
-| status_face | idle + 2 | 4 KB | The signs of waiting; ends when the last one has gone |
+| status_face | idle + 2 | 4 KB | The signs of the start; ends when the last one has gone |
 | touch | idle + 2 | 4 KB | Reads the touch panel every 10 ms; with the forecast only |
 | weather | idle + 1 | 8 KB | Asks for the place and the weather; TLS runs on its stack |
 | button | idle + 1 | 2 KB | Looks at the button every 50 ms |
@@ -104,7 +104,9 @@ handing over, which is now what the code says.
 Every face draws into a virtual screen of 8 bits a pixel, a band, where a
 byte is an amount of ink: 0 is the paper, 255 the full ink. The pen of dgx
 has a soft edge, and a pixel on the edge of a line gets the share of the ink
-the pen covers of it. The band goes to the display through a table of 256
+the pen covers of it; the circles the clock draws without the pen, the dots
+of the colon, the ring of "℃" and the dot of the sign of Wi-Fi, have the
+same edge. The band goes to the display through a table of 256
 colors, from the paper to the ink. So a change of color, the night coming or
 another temperature, is another table, not another drawing.
 
@@ -157,8 +159,9 @@ never leaves its place, which was measured for all pairs of digits of the
 font, in both sizes of the clock. The frames go by the monotonic timer of
 the chip, not by the system clock, which the network may set at any moment.
 
-The bands share one table of colors. It changes only when neither band is on
-its way; then both are shown whole in the new colors.
+The bands share one table of colors. It changes only when both bands are
+back from the display task, and right after that both are shown whole: else
+the digits that stand still would stay in the old colors.
 
 `clock_face_config_t` has three ways for the seconds: none, small above the
 minutes, or as large as hours and minutes after a colon of their own. The
@@ -166,12 +169,15 @@ clock uses the small ones.
 
 ### The weather
 
-The symbol is a morph of dgx from the dots of one symbol to the dots of
-another: each symbol is the bit matrix of its glyph in the font of the icons,
-a dot a pixel. The dots are drawn by the glow renderer of dgx as discs with a
-glow around them, and every frame is blurred once on its way to the screen,
-so the steps of the one-bit picture of the font are not seen. The
-temperature is a band, written and erased by the pen.
+The temperature is a band, written and erased by the pen. The symbol is a
+morph of dgx made of dots: each symbol is the bit matrix of its glyph in the
+font of the icons, a dot a pixel. Every dot of the new symbol flies in from
+the nearest free dot of the old one. A dot of the old one that found no pair
+does not fade where it is: it flies into the nearest dot that stays, not
+further than 8 dots, and goes out there, so a cloud that becomes smaller is
+drawn in, not melted. The dots are drawn by the glow renderer of dgx as discs
+with a glow around them, and every frame is blurred once on its way to the
+screen, so the steps of the one-bit picture of the font are not seen.
 
 The weather face has a queue of one, and a new weather overwrites the one
 that waits: only the last one asked for matters. Taking it, the task:
@@ -183,12 +189,32 @@ that waits: only the last one asked for matters. Taking it, the task:
    the new ones.
 
 With the forecast the frame of dots is the whole place of the symbol, and the
-time of a moment stands in it at the left. That time is a morph of its own,
-in a second glow, which shows nothing: its filter copies every frame into a
-map. The filter of the main glow blurs its frame and then puts the time under
-the symbol: the table of colors has two halves, below 128 the time in the
-color of the clock, from 128 on the symbol in the color of the temperature,
-and a pixel takes the one that is brighter there, the time at 45 %.
+time of a moment, "HH:MM", stands in it at the left. Its digits are dots too,
+as large as the dots of the symbol, but their morph is of another kind than
+that of the symbol and than that of the digits of the clock. The digits are
+taken from the dot font CasusDotView of dgx, and a dot of a digit looks for no
+pair nearby: it flies by its number in the font, dot i of one digit to dot i
+of the next. CasusDotView lists the dots of a digit along its strokes, so a
+stroke flows into a stroke. The dots one digit has more than the other come
+out of its last dot or go into it. The time flows into the next one together
+with the symbol, in the same second.
+
+The symbol and the time go to the screen as one picture. A frame of the glow
+renderer has one byte a pixel, a brightness, and the color is taken from a
+table of 256 colors. So the byte is cut in two: 0 to 127 is the time, from
+black to the color of the clock, 128 to 255 the symbol, from black to the
+color of the temperature. A frame is made so:
+
+1. The time is drawn by a glow renderer of its own, as the same discs as the
+   symbol. It sends nothing to the screen: it gives its finished frame to a
+   filter function, `time_keep()`, and that one only copies it into memory.
+2. The renderer of the symbol draws the symbol and gives its frame to a
+   filter as well, `time_under_symbol()`. That one blurs the frame and leaves
+   in every pixel one of the two: the symbol, if it is brighter there than the
+   time, else the time. This frame goes to the screen.
+
+The time is dimmed to 45 % of its brightness: it can be read, but the symbol
+matters more.
 
 ### The name of the place
 
@@ -197,9 +223,9 @@ asked for while another one is being written is written after it. The name
 is first turned into letters of the font, then written by the pen into an
 empty band, and the band goes to the display as the pen goes.
 
-### The signs of waiting
+### The signs of the start
 
-Each sign has its place in a band and its stage: the pen writes, the letter
+Each sign has its place in a band and its phase: the pen writes, the letter
 stands, the pen takes it away, the place is empty, and again. The sign of
 Wi-Fi is a dot and up to three arcs of dgx. When the last sign has gone, the
 task waits until the display task has given the band back, frees it, and
@@ -215,6 +241,28 @@ straight on the display. The QR code is made by qrcodegen, with the lowest
 correction, version 10 at most, and has a quiet zone of two modules at every
 side. The whole screen is one batch: the modules of a code are hundreds of
 rectangles, and a batch of its own for each would take a frame each.
+
+## The touch panel
+
+The touch panel is started by jef-sure/boards from the data of the board, and
+the gestures are counted by
+[jef-sure/dgx-di](https://github.com/jef-sure/esp32-component-dgx-di), in
+millimetres of the screen, by its size from the same data. The task `touch`
+reads the panel every 10 ms and gives dgx-di the point of the first finger;
+dgx-di tells a gesture once, when it has happened. A swipe from an edge is a
+finger that went down no farther than 9 mm from the edge and went 15 mm away
+from it; a plain swipe is 15 mm along one axis.
+
+On the clock a swipe from the top edge comes before the other gestures: it
+writes into NVS that the page of settings is asked for and restarts the
+clock, as the BOOT button does. The other gestures count only when the finger
+went down on the place of the weather symbol: a swipe to the left or to the
+right is a step of the forecast, a double tap the weather of now at once.
+
+On the page of settings the task is started once the address of the page is
+on the screen, and looks only for a swipe from the bottom edge. It raises a
+flag, and the loop of the page in `main.c`, which looks at the button every
+50 ms as well, sees it and closes the page.
 
 ## The page of settings
 
@@ -266,7 +314,6 @@ the result, so reloading it does not send the form again.
 | `appcfg` | `boot` | The kind of the next boot, when a setup is asked for | The next boot |
 | `net` | `wifi_kept` | The network put aside during a setup of Wi-Fi | The end of the setup, or the next start |
 | `dgx` | `dsi_tuning` | The numbers of the DSI bus measured on the board | `idf.py erase-flash` |
-| `cp_ota` | `done` | The firmware of the radio has been sent once by force | `idf.py erase-flash` |
 
 The Wi-Fi network itself is kept by the Wi-Fi of ESP-IDF, not by the clock;
 "Clear WiFi data" and "Clear all settings" empty it.
@@ -285,20 +332,20 @@ The memory of the ESP32 of the CYD, as measured in October 2026:
 | The band of hours and minutes | 32 KB |
 | The band of the temperature | 16 KB |
 | The band of the name | 15 KB |
-| The bands of the seconds and of the signs of waiting | under 2 KB |
+| The bands of the seconds and of the signs of the start | under 2 KB |
 | The glow of the weather symbol: two maps of a byte a pixel, 80x74 | 12 KB |
 | The stacks of the tasks | 30 KB |
 | A handshake of TLS, for a second every 5 minutes | 48–53 KB |
 
 Wi-Fi and the system take the rest; some 70 KB are free before a request of
-the weather. When the signs of waiting have gone, they give back another
+the weather. When the signs of the start have gone, they give back another
 7.5 KB: their band, the stack of their task and what it used.
 
 The same thrift is behind three decisions told on the other pages: the stack
 of BLE lives only in the boot of the setup of Wi-Fi, the page of settings is
 a boot of its own, and the weather and the forecast are never asked for at
 the same time. Under ESP-IDF 5.5 the weather once stopped coming: the
-handshake was a kilobyte short, the signs of waiting added the day before had
+handshake was a kilobyte short, the signs of the start added the day before had
 taken it. dgx 0.4.9 made the glow two bytes a pixel instead of four and the
 blur of one pass free of a copy of the frame; the memory free before a
 request went from 52 KB to 71.
